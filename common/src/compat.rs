@@ -274,7 +274,7 @@ fn wstr(p: *const u16) -> String {
     String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) })
 }
 
-type GetPackagesByFamilyFn = unsafe extern "system" fn(*const u16, *mut u32, *mut *mut *mut u16, *mut u32, *mut u16) -> i32;
+type GetPackagesByFamilyFn = unsafe extern "system" fn(*const u16, *mut u32, *mut *mut u16, *mut u32, *mut u16) -> i32;
 type GetPackagePathFn = unsafe extern "system" fn(*const u16, *mut u32, *mut u16) -> i32;
 type GetAppUserModelIdFn = unsafe extern "system" fn(HANDLE, *mut u32, *mut u16) -> i32;
 
