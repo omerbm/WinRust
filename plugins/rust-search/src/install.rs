@@ -2,7 +2,7 @@
 //! the Task Scheduler COM API. No PowerShell: Windows 7's inbox PowerShell 2.0 has no
 //! ScheduledTasks module, and COM tasks are what the rest of WinRust already uses.
 use crate::*;
-use std::collections::HashSet;
+use std::{collections::HashSet, path::Path};
 use windows::Win32::{
     Foundation::{VARIANT_FALSE, VARIANT_TRUE},
     System::{
