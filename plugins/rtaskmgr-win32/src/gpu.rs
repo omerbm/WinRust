@@ -38,9 +38,27 @@ unsafe extern "system" {
 
 #[link(name = "gdi32")]
 unsafe extern "system" {
-    fn D3DKMTOpenAdapterFromLuid(p: *mut OpenFromLuid) -> i32;
     fn D3DKMTQueryAdapterInfo(p: *mut QueryInfo) -> i32;
     fn D3DKMTCloseAdapter(p: *mut u32) -> i32;
+}
+
+/// `D3DKMTOpenAdapterFromLuid` is Windows 8+: resolved at run time; missing on Windows 7 reads as
+/// failure (-1) at both callers, which then simply have no GPU temperature/memory numbers.
+fn open_adapter_from_luid(p: *mut OpenFromLuid) -> i32 {
+    static ENT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let f = *ENT.get_or_init(|| unsafe {
+        let lib = LoadLibraryExW(wide("gdi32.dll").as_ptr(), null_mut(), 0x800 /* System32 only */);
+        if lib.is_null() {
+            0
+        } else {
+            let far = GetProcAddress(lib, c"D3DKMTOpenAdapterFromLuid".as_ptr());
+            std::mem::transmute_copy(&far)
+        }
+    });
+    if f == 0 {
+        return -1;
+    }
+    unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(*mut OpenFromLuid) -> i32>(f)(p) }
 }
 
 #[repr(C)]
@@ -104,7 +122,7 @@ fn directx_level(adapter: *mut c_void) -> String {
 pub fn temperature(luid: (u32, i32)) -> Option<f32> {
     unsafe {
         let mut open = OpenFromLuid { low: luid.0, high: luid.1, handle: 0 };
-        if D3DKMTOpenAdapterFromLuid(&mut open) != 0 {
+        if open_adapter_from_luid(&mut open) != 0 {
             return None;
         }
         // D3DKMT_ADAPTER_PERFDATA: PhysicalAdapterIndex(4)+выравн.(4), 5×u64, затем FanRPM, Power, Temperature (в 0,1 °C), PowerStateOverride
@@ -179,7 +197,7 @@ fn adapter_address(luid: (u32, i32)) -> Option<(u32, u32, u32)> {
     struct Address { bus: u32, device: u32, function: u32 }
     unsafe {
         let mut open = OpenFromLuid { low: luid.0, high: luid.1, handle: 0 };
-        if D3DKMTOpenAdapterFromLuid(&mut open) != 0 {
+        if open_adapter_from_luid(&mut open) != 0 {
             return None;
         }
         let mut a = Address { bus: 0, device: 0, function: 0 };

@@ -4,10 +4,23 @@ use super::*;
 use super::rules::{FgSample, fg_needs_exclusive_sample};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
-#[link(name = "gdi32")]
-unsafe extern "system" {
-    /// d3dkmthk.h: TRUE while any device owns a video present source exclusively. No arguments; any process may ask.
-    fn D3DKMTCheckExclusiveOwnership() -> u8;
+/// d3dkmthk.h: TRUE while any device owns a video present source exclusively. No arguments; any process may ask.
+/// Windows 10+: resolved at run time, 0 (not exclusive) where gdi32 does not have it.
+fn check_exclusive_ownership() -> u8 {
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+    static ENT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let f = *ENT.get_or_init(|| unsafe {
+        let lib = LoadLibraryExW(wide("gdi32.dll").as_ptr(), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if lib.is_null() {
+            0
+        } else {
+            GetProcAddress(lib, c"D3DKMTCheckExclusiveOwnership".as_ptr()).map(|f| f as usize).unwrap_or(0)
+        }
+    });
+    if f == 0 {
+        return 0;
+    }
+    unsafe { std::mem::transmute::<usize, unsafe extern "system" fn() -> u8>(f)() }
 }
 
 static EXCLUSIVE_OWNED: AtomicBool = AtomicBool::new(false);
@@ -110,7 +123,7 @@ pub(crate) fn cached_exclusive_ownership() -> bool {
 
 /// Whether the graphics kernel says a device owns a video present source exclusively.
 pub(crate) unsafe fn exclusive_ownership() -> bool {
-    let v = D3DKMTCheckExclusiveOwnership() != 0;
+    let v = check_exclusive_ownership() != 0;
     EXCLUSIVE_OWNED.store(v, Relaxed);
     v
 }

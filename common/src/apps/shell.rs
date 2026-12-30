@@ -54,18 +54,15 @@ pub fn apps_folder() -> Vec<(String, String)> {
 
 /// The app ID of a Store process, empty for a desktop program or an inaccessible process.
 pub fn proc_aumid(pid: u32) -> String {
-    use windows_sys::Win32::{Foundation::CloseHandle, Storage::Packaging::Appx::GetApplicationUserModelId,
+    use windows_sys::Win32::{Foundation::CloseHandle,
         System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION}};
-    let mut buf = [0u16; 256];
-    let mut len = buf.len() as u32;
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if p.is_null() { return String::new(); }
-        let ok = GetApplicationUserModelId(p, &mut len, buf.as_mut_ptr()) == 0;
+        let id = crate::compat::application_user_model_id(p);
         CloseHandle(p);
-        if !ok { return String::new(); }
+        id.unwrap_or_default()
     }
-    String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(buf.len())])
 }
 
 /// Starts a Store app by its app id through the activation manager. This works without Explorer as the shell, where

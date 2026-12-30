@@ -93,7 +93,11 @@ jobs:
             'GetProcessInformation', 'SetProcessInformation', 'GetThreadInformation', 'SetThreadInformation',
             'RoInitialize', 'RoGetActivationFactory', 'RoActivateInstance', 'RoGetErrorReportingFlags', 'RoSetErrorReportingFlags', 'WindowsCreateString',
             'WindowsGetStringRawBuffer', 'CreateFile2', 'GetSystemTimePreciseAsFileTime',
-            'IsProcessCritical', 'GetProcessMitigationPolicy', 'SetProcessMitigationPolicy'
+            'IsProcessCritical', 'GetProcessMitigationPolicy', 'SetProcessMitigationPolicy',
+            'GetPackagesByPackageFamily', 'GetPackagePathByFullName', 'GetPackageId', 'GetPackageFullName',
+            'GetCurrentPackageFullName', 'GetCurrentPackageId', 'GetCurrentPackagePath',
+            'GetApplicationUserModelId', 'PackageIdFromFullName', 'PackageIdFromApplicationUserModelId',
+            'D3DKMTOpenAdapterFromLuid', 'D3DKMTCheckExclusiveOwnership', 'D3DKMTQueryStatistics'
           )
           $rel = 'target\x86_64-win7-windows-msvc\release'
           $exes = [ordered]@{

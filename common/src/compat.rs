@@ -263,6 +263,72 @@ pub fn set_process_information(handle: HANDLE, info_class: PROCESS_INFORMATION_C
     }
 }
 
+fn wstr(p: *const u16) -> String {
+    if p.is_null() {
+        return String::new();
+    }
+    let mut n = 0;
+    while n < 32768 && unsafe { *p.add(n) } != 0 {
+        n += 1;
+    }
+    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) })
+}
+
+type GetPackagesByFamilyFn = unsafe extern "system" fn(*const u16, *mut u32, *mut *mut *mut u16, *mut u32, *mut u16) -> i32;
+type GetPackagePathFn = unsafe extern "system" fn(*const u16, *mut u32, *mut u16) -> i32;
+type GetAppUserModelIdFn = unsafe extern "system" fn(HANDLE, *mut u32, *mut u16) -> i32;
+
+/// Full names of a package family (kernel32 Appx APIs, Windows 8+), resolved at run time:
+/// empty where they do not exist (Windows 7 has no Appx packages at all).
+pub fn package_full_names_by_family(family: &str) -> Vec<String> {
+    let Some(f) = proc(kernel32(), b"GetPackagesByPackageFamily\0") else { return Vec::new() };
+    let func: GetPackagesByFamilyFn = unsafe { std::mem::transmute(f) };
+    let fam = wide(family);
+    unsafe {
+        let (mut count, mut len) = (0u32, 0u32);
+        if func(fam.as_ptr(), &mut count, std::ptr::null_mut(), &mut len, std::ptr::null_mut()) != 0 || count == 0 {
+            return Vec::new();
+        }
+        let mut names = vec![std::ptr::null_mut::<u16>(); count as usize];
+        let mut buf = vec![0u16; len as usize];
+        if func(fam.as_ptr(), &mut count, names.as_mut_ptr(), &mut len, buf.as_mut_ptr()) != 0 {
+            return Vec::new();
+        }
+        names.iter().map(|p| wstr(*p)).collect()
+    }
+}
+
+/// Install folder of a package by full name (see `package_full_names_by_family`).
+pub fn package_path_by_full_name(full_name: &str) -> Option<String> {
+    let f = proc(kernel32(), b"GetPackagePathByFullName\0")?;
+    let func: GetPackagePathFn = unsafe { std::mem::transmute(f) };
+    let name = wide(full_name);
+    unsafe {
+        let mut len = 0u32;
+        if func(name.as_ptr(), &mut len, std::ptr::null_mut()) != 0 || len == 0 {
+            return None;
+        }
+        let mut buf = vec![0u16; len as usize];
+        (func(name.as_ptr(), &mut len, buf.as_mut_ptr()) == 0).then(|| wstr(buf.as_ptr()))
+    }
+}
+
+/// App-user-model ID of a process (kernel32 Appx API, Windows 8+), resolved at run time:
+/// None where it does not exist or the process has none.
+pub fn application_user_model_id(process: HANDLE) -> Option<String> {
+    let f = proc(kernel32(), b"GetApplicationUserModelId\0")?;
+    let func: GetAppUserModelIdFn = unsafe { std::mem::transmute(f) };
+    unsafe {
+        let mut len = 0u32;
+        let _ = func(process, &mut len, std::ptr::null_mut()); // sizes only: fails with the needed length
+        if len == 0 || len > 32768 {
+            return None;
+        }
+        let mut buf = vec![0u16; len as usize];
+        (func(process, &mut len, buf.as_mut_ptr()) == 0).then(|| wstr(buf.as_ptr()))
+    }
+}
+
 /// COM entry points linked to ole32.dll explicitly. windows-sys 0.61 links a few of them to
 /// combase.dll (Windows 8+), so through windows-sys they make a Windows 7 binary unloadable.
 pub mod ole32 {

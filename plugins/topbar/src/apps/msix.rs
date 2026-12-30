@@ -80,23 +80,9 @@ pub(crate) unsafe fn fix_msix_pin(lnk: &[u16], target: &str) -> Option<String> {
 }
 
 pub(crate) unsafe fn package_dir(family: &str) -> Option<PathBuf> {
-    use windows_sys::Win32::Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily};
-    let fam = wide(family);
-    let (mut count, mut len) = (0u32, 0u32);
-    GetPackagesByPackageFamily(fam.as_ptr(), &mut count, null_mut(), &mut len, null_mut()); // sizes only
-    if count == 0 {
-        return None; // the app was uninstalled
-    }
-    let (mut names, mut buf) = (vec![null_mut::<u16>(); count as usize], vec![0u16; len as usize]);
-    if GetPackagesByPackageFamily(fam.as_ptr(), &mut count, names.as_mut_ptr(), &mut len, buf.as_mut_ptr()) != 0 {
-        return None;
-    }
-    let mut path = [0u16; 520];
-    let mut plen = path.len() as u32;
-    if GetPackagePathByFullName(names[0], &mut plen, path.as_mut_ptr()) != 0 {
-        return None;
-    }
-    Some(PathBuf::from(wstr_of(&path)))
+    let names = winrust_common::compat::package_full_names_by_family(family);
+    let path = winrust_common::compat::package_path_by_full_name(names.first()?)?;
+    Some(PathBuf::from(path))
 }
 
 pub(crate) fn pin_order_file() -> PathBuf {
