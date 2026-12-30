@@ -44,9 +44,9 @@ fn sibling(folder: &ITaskFolder, name: &str) -> windows::core::Result<Option<(St
     }
 }
 
-fn task_xml(exe: &str, drive: char, sid: &str) -> String {
+pub(crate) fn task_xml(exe: &str, drive: char, sid: &str) -> String {
     let path = exe.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    // Same boot trigger, battery policy and retries as install::task_script.
+    // Same boot trigger, battery policy and retries as the installer's per-drive tasks.
     format!(concat!(
         r#"<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">"#,
         "<Triggers><BootTrigger/></Triggers>",

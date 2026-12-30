@@ -1,4 +1,17 @@
+//! `rs --install` / `--uninstall`: one boot task per drive (`rs-search-<drive>`, as SYSTEM) through
+//! the Task Scheduler COM API. No PowerShell: Windows 7's inbox PowerShell 2.0 has no
+//! ScheduledTasks module, and COM tasks are what the rest of WinRust already uses.
 use crate::*;
+use std::collections::HashSet;
+use windows::Win32::{
+    Foundation::{VARIANT_FALSE, VARIANT_TRUE},
+    System::{
+        TaskScheduler::{ITaskFolder, TASK_CREATE_OR_UPDATE, TASK_LOGON_SERVICE_ACCOUNT},
+        Variant::VARIANT,
+    },
+};
+use windows::core::BSTR;
+
 mod cleanup;
 
 pub(crate) const TASK: &str = "rs-search";
@@ -19,35 +32,6 @@ fn index_request_requires_exactly_one_letter_and_a_sid() {
     }
 }
 
-pub(crate) fn ps(script: &str) -> Result<String, String> {
-    let o = std::process::Command::new(winrust_common::launch::system_program("powershell"))
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .output()
-        .map_err(|e| winrust_common::tf!("не удалось запустить PowerShell: {e}", "cannot run powershell: {e}", ar: "تعذر تشغيل powershell: {e}", zh: "无法启动 PowerShell：{e}", ja: "PowerShell を起動できません：{e}", pt: "Falha ao iniciar o PowerShell: {e}", cs: "Nelze spustit PowerShell: {e}", de: "PowerShell konnte nicht gestartet werden: {e}", fr: "Impossible de lancer PowerShell : {e}", tr: "PowerShell başlatılamadı: {e}", ko: "PowerShell을 실행할 수 없습니다: {e}", tw: "無法執行 PowerShell：{e}", uk: "не вдалося запустити powershell: {e}", es: "no se puede ejecutar powershell: {e}", pl: "nie można uruchomić powershell: {e}"))?;
-    if o.status.success() {
-        Ok(String::from_utf8_lossy(&o.stdout).into_owned())
-    } else {
-        Err(String::from_utf8_lossy(&o.stderr).into_owned())
-    }
-}
-
-/// Escapes a value for a PowerShell single-quoted literal (`'...'`), including Unicode single-quote
-/// characters that PowerShell also parses as string delimiters.
-fn ps_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        out.push(c);
-        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
-            out.push(c);
-        }
-    }
-    out
-}
-
-pub(crate) fn whoami_script(whoami: &str) -> String {
-    format!("& '{}' /user /fo csv /nh", ps_escape(whoami))
-}
-
 pub(crate) fn install_dir() -> std::path::PathBuf {
     PathBuf::from(winrust_common::launch::program_files_dir()).join("rs-search")
 }
@@ -56,54 +40,113 @@ pub(crate) fn system_cache_dir() -> std::path::PathBuf {
     PathBuf::from(winrust_common::launch::windows_dir()).join(r"System32\config\systemprofile\AppData\Local\rs-search")
 }
 
-/// Registers and starts one boot task per drive. A drive whose task was disabled (Task Scheduler, `Disable-ScheduledTask`)
-/// stays disabled and is not started: reinstalling or updating must not bring back a drive the user turned off.
-pub(crate) fn task_script(drives: &[char], exe: &str, sid: &str) -> String {
-    assert!(drives.iter().all(char::is_ascii_alphabetic), "invalid drive letters: {drives:?}");
-    assert!(winrust_common::reg::valid_sid(sid), "invalid SID: {sid}");
-    let list = drives.iter().map(|d| format!("'{d}'")).collect::<Vec<_>>().join(",");
-    let exe = ps_escape(exe);
-    format!(
-        "$off = @(Get-ScheduledTask -TaskName '{TASK}-*' -ErrorAction SilentlyContinue | Where-Object State -eq 'Disabled' | ForEach-Object TaskName); \
-         Unregister-ScheduledTask -TaskName {TASK} -Confirm:$false -ErrorAction SilentlyContinue; \
-         $t = New-ScheduledTaskTrigger -AtStartup; \
-         $s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -Priority 4 -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1); \
-         foreach ($d in {list}) {{ \
-           $n = \"{TASK}-$d\"; \
-           $a = New-ScheduledTaskAction -Execute '{exe}' -Argument \"-d $d --serve --allow {sid}\"; \
-           Register-ScheduledTask -TaskName $n -Action $a -Trigger $t -Settings $s -User SYSTEM -RunLevel Highest -Force | Out-Null; \
-           if ($off -contains $n) {{ Disable-ScheduledTask -TaskName $n | Out-Null; \"off $d\" }} else {{ Start-ScheduledTask -TaskName $n }} \
-         }}"
-    )
+/// The signed-in user's SID from `whoami /user /fo csv /nh` output (`"DOM\user","S-1-5-..."`).
+fn parse_whoami_sid(out: &str) -> Option<String> {
+    let sid = out.trim().rsplit('"').nth(1).unwrap_or("").to_string();
+    winrust_common::reg::valid_sid(&sid).then_some(sid)
+}
+
+fn whoami_sid() -> Option<String> {
+    let o = std::process::Command::new(winrust_common::launch::system_program("whoami"))
+        .args(["/user", "/fo", "csv", "/nh"])
+        .output()
+        .ok()?;
+    parse_whoami_sid(&String::from_utf8_lossy(&o.stdout))
+}
+
+/// Every `rs-search*` task in the root folder with its enabled state, read before any replace.
+fn rs_tasks(folder: &ITaskFolder) -> Result<Vec<(String, bool)>, String> {
+    let tasks = unsafe { folder.GetTasks(0) }.map_err(|e| e.to_string())?;
+    let count = unsafe { tasks.Count() }.unwrap_or(0);
+    let mut out = Vec::new();
+    for i in 1..=count {
+        let Ok(t) = (unsafe { tasks.get_Item(&VARIANT::from(i)) }) else { continue };
+        let Ok(name) = (unsafe { t.Name() }) else { continue };
+        let name = name.to_string();
+        if name.starts_with(TASK) {
+            out.push((name, unsafe { t.Enabled() }.is_ok_and(|v| v == VARIANT_TRUE)));
+        }
+    }
+    Ok(out)
+}
+
+/// Ends the running copies: deleting a task leaves its program running.
+fn stop_tasks(folder: &ITaskFolder) {
+    if rs_tasks(folder).is_ok_and(|t| !t.is_empty()) {
+        let _ = unsafe { folder.GetTasks(0) }.map(|tasks| {
+            let count = unsafe { tasks.Count() }.unwrap_or(0);
+            for i in 1..=count {
+                if let Ok(t) = unsafe { tasks.get_Item(&VARIANT::from(i)) } {
+                    if unsafe { t.Name() }.is_ok_and(|n| n.to_string().starts_with(TASK)) {
+                        let _ = unsafe { t.Stop(0) };
+                    }
+                }
+            }
+        });
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+}
+
+/// Registers (or replaces) one boot task per drive and starts it, unless the drive's task was
+/// disabled before: reinstalling or updating must not bring back a drive the user turned off.
+/// Returns the drives kept disabled.
+fn register_tasks(folder: &ITaskFolder, drives: &[char], exe: &Path, sid: &str) -> Result<Vec<char>, String> {
+    let disabled: HashSet<String> = rs_tasks(folder)?.into_iter().filter(|(_, on)| !*on).map(|(n, _)| n).collect();
+    let _ = unsafe { folder.DeleteTask(&BSTR::from(TASK), 0) }; // the legacy single task, if any
+    let exe = exe.to_string_lossy();
+    let mut off = Vec::new();
+    for d in drives {
+        let name = format!("{TASK}-{d}");
+        let v = VARIANT::default();
+        let xml = crate::repair::task_xml(&exe, *d, sid);
+        unsafe { folder.RegisterTask(&BSTR::from(&name), &BSTR::from(&xml), TASK_CREATE_OR_UPDATE.0, &v, &v, TASK_LOGON_SERVICE_ACCOUNT, &v) }
+            .map_err(|e| e.to_string())?;
+        let t = unsafe { folder.GetTask(&BSTR::from(&name)) }.map_err(|e| e.to_string())?;
+        if disabled.contains(&name) {
+            unsafe { t.SetEnabled(VARIANT_FALSE) }.map_err(|e| e.to_string())?;
+            off.push(*d);
+        } else {
+            unsafe { t.Run(&v) }.map(|_| ()).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(off)
+}
+
+fn delete_tasks(folder: &ITaskFolder) -> Result<(), String> {
+    for (name, _) in rs_tasks(folder)? {
+        match unsafe { folder.DeleteTask(&BSTR::from(&name), 0) } {
+            Ok(_) => {}
+            Err(e) if matches!(e.code().0 as u32, 0x80070002 | 0x80070003) => {} // already gone
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Ok(())
 }
 
 /// Runs `rs --serve` for every fixed NTFS or ReFS drive at boot, as SYSTEM, from Program Files (admin-only writable:
 /// a SYSTEM task must never run a binary from a user-writable folder). The installing user gets the pipes.
 pub(crate) fn install() -> Result<(), String> {
     // the installer passes the signed-in user's SID when UAC was answered with another administrator
-    let (sid, who) = match env::var(winrust_common::reg::SID_ENV).ok().filter(|s| winrust_common::reg::valid_sid(s)) {
-        Some(sid) => (sid, String::new()),
-        None => {
-            let who = ps(&whoami_script(&winrust_common::launch::system_program("whoami")))?;
-            (who.trim().rsplit('"').nth(1).unwrap_or("").to_string(), who) // "DOM\user","S-1-5-..."
-        }
+    let sid = match env::var(winrust_common::reg::SID_ENV).ok().filter(|s| winrust_common::reg::valid_sid(s)) {
+        Some(sid) => sid,
+        None => whoami_sid().ok_or_else(|| winrust_common::tf!("не удалось определить ваш SID: не сработал whoami", "cannot determine your SID: whoami failed", ar: "تعذر تحديد SID الخاص بك: فشل whoami", zh: "无法确定 SID：whoami 失败", ja: "SID を特定できません：whoami が失敗しました", pt: "Não foi possível identificar seu SID: whoami falhou", cs: "Nelze určit SID: whoami selhalo", de: "SID konnte nicht ermittelt werden: whoami ist fehlgeschlagen", fr: "Impossible de déterminer votre SID : whoami a échoué", tr: "SID belirlenemedi: whoami başarısız", tw: "無法確定 SID：whoami 失敗", uk: "не вдалося визначити SID: whoami не спрацював", es: "no se puede determinar tu SID: whoami falló", pl: "nie można ustalić SID: whoami nie zadziałał"))?,
     };
-    if !winrust_common::reg::valid_sid(&sid) {
-        return Err(winrust_common::tf!("не удалось определить ваш SID по данным: {who}", "cannot determine your SID from: {who}", ar: "تعذر تحديد SID الخاص بك من: {who}", zh: "无法从以下信息确定用户 SID：{who}", ja: "SID を特定できません：{who}", pt: "Não foi possível identificar seu SID em: {who}", cs: "Nelze určit SID uživatele z: {who}", de: "Benutzer-SID konnte nicht ermittelt werden: {who}", fr: "Impossible de déterminer votre SID à partir de : {who}", tr: "SID belirlenemedi: {who}", ko: "사용자 SID를 확인할 수 없습니다: {who}", tw: "無法從以下內容判斷你的 SID：{who}", uk: "не вдалося визначити ваш SID із: {who}", es: "no se puede determinar tu SID a partir de: {who}", pl: "nie można ustalić Twojego SID na podstawie: {who}"));
-    }
     let drives = fixed_indexed_drives();
     if drives.is_empty() {
         return Err(winrust_common::t!("не найдены локальные диски NTFS или ReFS", "no fixed NTFS or ReFS drives found", zh: "未找到使用 NTFS 或 ReFS 的固定磁盘", ja: "NTFS または ReFS の固定ドライブが見つかりません", pt: "Nenhuma unidade fixa NTFS ou ReFS encontrada", cs: "Nenalezen žádný pevný disk NTFS ani ReFS", de: "Keine lokalen NTFS- oder ReFS-Laufwerke gefunden", fr: "Aucun lecteur fixe NTFS ou ReFS trouvé", tr: "Sabit NTFS veya ReFS sürücüsü bulunamadı", ko: "NTFS 또는 ReFS 고정 드라이브를 찾을 수 없습니다", tw: "找不到使用 NTFS 或 ReFS 的固定式磁碟機", uk: "не знайдено фіксованих дисків NTFS або ReFS", es: "no se encontraron unidades NTFS o ReFS fijas", pl: "nie znaleziono stałych dysków NTFS ani ReFS").into());
     }
-    let _ = ps(&format!("Get-ScheduledTask -TaskName '{TASK}*' -ErrorAction SilentlyContinue | Stop-ScheduledTask; Start-Sleep 1"));
+    let _com = crate::coverage::com().map_err(|e| e.to_string())?;
+    let folder = crate::coverage::root().map_err(|e| e.to_string())?;
+    stop_tasks(&folder);
     let dir = install_dir();
     let dst = dir.join("rs.exe");
     let me = env::current_exe().map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e| winrust_common::tf!("{}: {e} (запустите от имени администратора)", "{}: {e} (run as admin)", ar: "{}: {e} (شغّل كمسؤول)", zh: "{}：{e}（请以管理员身份运行）", ja: "{}: {e}（管理者として実行してください）", pt: "{}: {e} (execute como administrador)", cs: "{}: {e} (spusťte jako správce)", de: "{}: {e} (als Administrator ausführen)", fr: "{} : {e} (exécutez en tant qu’administrateur)", tr: "{}: {e} (yönetici olarak çalıştırın)", ko: "{}: {e} (관리자 권한으로 실행하세요)", tw: "{}：{e}（請以系統管理員身分執行）", uk: "{}: {e} (запустіть від імені адміністратора)", es: "{}: {e} (ejecuta como administrador)", pl: "{}: {e} (uruchom jako administrator)", dir.display()))?;
+    std::fs::create_dir_all(&dir).map_err(|e| winrust_common::tf!("{}: {e} (запустите от имени администратора)", "{}: {e} (run as admin)", ar: "{}: {e} (شغّل كمسؤول)", zh: "{}：{e}（请以管理员身份运行）", ja: "{}: {e}（管理者として実行してください）", pt: "{}: {e} (execute como administrador)", cs: "{}: {e} (spusťte jako správce)", de: "{}: {e} (als Administrator ausführen)", fr: "{} : {e} (exécutez en tant qu’administrateur)", tr: "{}: {e} (yönetici olarak çalıştırın)", ko: "{}: {e} (관리자 권한으로 실행하세요)", tw: "{}: {e} (以系統管理員身分執行)", uk: "{}: {e} (запустіть від імені адміністратора)", es: "{}: {e} (ejecuta como administrador)", pl: "{}: {e} (uruchom jako administrator)", dir.display()))?;
     if me.canonicalize().ok() != dst.canonicalize().ok() {
         std::fs::copy(&me, &dst).map_err(|e| winrust_common::tf!("ошибка копирования в {}: {e}", "copy to {}: {e}", ar: "النسخ إلى {}: {e}", zh: "复制到 {} 失败：{e}", ja: "{} へコピーできません：{e}", pt: "Erro ao copiar para {}: {e}", cs: "Chyba při kopírování do {}: {e}", de: "Fehler beim Kopieren nach {}: {e}", fr: "Échec de la copie vers {} : {e}", tr: "{} konumuna kopyalanamadı: {e}", ko: "{}에 복사하지 못했습니다: {e}", tw: "無法複製到 {}：{e}", uk: "копіювання до {}: {e}", es: "copiar a {}: {e}", pl: "kopiowanie do {}: {e}", dst.display()))?;
     }
-    let off: Vec<String> = ps(&task_script(&drives, &dst.display().to_string(), &sid))?.lines().filter_map(|l| l.trim().strip_prefix("off ")).map(|d| format!("{d}:")).collect();
+    let off_chars = register_tasks(&folder, &drives, &dst, &sid)?;
+    let off: Vec<String> = off_chars.iter().map(|d| format!("{d}:")).collect();
     let names: Vec<String> = drives.iter().map(|d| format!("{d}:")).filter(|d| !off.contains(d)).collect();
     println!("{}", winrust_common::tf!("установлено в {} для {} и запущено. Автозапуск при загрузке. Поиск: rs <запрос>", "installed to {} for {} and started; runs at every boot. Query with: rs <term>", ar: "ثُبّت في {} لـ{} وبُدئ؛ يعمل عند كل إقلاع. للاستعلام: rs <term>", zh: "已安装到 {}，为 {} 启动服务并设为开机启动。查询命令：rs <关键词>", ja: "{} にインストールし、{} 用に開始しました。起動時に自動実行します。検索: rs <検索語>", pt: "Instalado em {} para {} e iniciado. Inicia com o sistema. Pesquisa: rs <termo>", cs: "Nainstalováno do {} pro {} a spuštěno. Spouští se se systémem. Hledání: rs <výraz>", de: "Unter {} für {} installiert und gestartet. Startet bei jedem Systemstart. Suche: rs <Suchbegriff>", fr: "Installation dans {} pour {} effectuée. Démarrage automatique activé. Recherche : rs <terme>", tr: "{} konumuna {} için kuruldu ve başlatıldı. Her açılışta çalışır. Arama: rs <terim>", ko: "{}에 설치하고 {}용 서비스를 시작했습니다. 부팅 시 자동 실행됩니다. 검색: rs <검색어>", tw: "已安裝至 {}，並啟動 {} 的搜尋服務。服務會在每次開機時啟動。查詢方式：rs <關鍵字>", uk: "встановлено до {} для {} і запущено; запускається під час кожного завантаження. Запит: rs <term>", es: "instalado en {} para {} e iniciado; se ejecuta en cada arranque. Consulta con: rs <term>", pl: "zainstalowano w {} dla {} i uruchomiono; działa po każdym starcie. Zapytanie: rs <tekst>", dst.display(), names.join(" ")));
     if !off.is_empty() {
@@ -112,12 +155,11 @@ pub(crate) fn install() -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn uninstall_script() -> String {
-    format!("Get-ScheduledTask -TaskName '{TASK}*' -ErrorAction SilentlyContinue | ForEach-Object {{ Stop-ScheduledTask -InputObject $_; Unregister-ScheduledTask -InputObject $_ -Confirm:$false }}; Start-Sleep 1")
-}
-
 pub(crate) fn uninstall() -> Result<(), String> {
-    ps(&uninstall_script())?;
+    let _com = crate::coverage::com().map_err(|e| e.to_string())?;
+    let folder = crate::coverage::root().map_err(|e| e.to_string())?;
+    stop_tasks(&folder);
+    delete_tasks(&folder)?;
     cleanup::uninstall_files(&install_dir(), &system_cache_dir())?;
     println!("{}", winrust_common::t!("удалено", "uninstalled", zh: "已卸载", ja: "アンインストールしました", pt: "Desinstalado", cs: "Odinstalováno", de: "Deinstalliert", fr: "Désinstallation terminée", tr: "Kaldırıldı", ko: "제거됨", tw: "已解除安裝", uk: "видалено", ar: "أُلغي التثبيت", es: "desinstalado", pl: "odinstalowano"));
     Ok(())
@@ -128,38 +170,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn task_script_escapes_single_quotes_in_exe() {
-        let s = task_script(&['C'], r"C:\Program Files\O'Brien’s\rs.exe", "S-1-5-21-1-2-3-1001");
-        assert!(s.contains(r"-Execute 'C:\Program Files\O''Brien’’s\rs.exe'"), "{s}");
+    fn whoami_csv_yields_the_sid_field() {
+        assert_eq!(parse_whoami_sid("\"DOM\\user\",\"S-1-5-21-1-2-3-1001\"\r\n").as_deref(), Some("S-1-5-21-1-2-3-1001"));
+        assert_eq!(parse_whoami_sid("garbage"), None);
+        assert_eq!(parse_whoami_sid("\"DOM\\user\",\"S-1-5-21-1-2-3\""), None);
     }
 
     #[test]
-    fn whoami_script_quotes_full_path_and_escapes_quotes() {
-        assert_eq!(whoami_script(r"C:\Windows\System32\whoami.exe"), r"& 'C:\Windows\System32\whoami.exe' /user /fo csv /nh");
-        assert_eq!(whoami_script(r"C:\Win's\System32\whoami.exe"), r"& 'C:\Win''s\System32\whoami.exe' /user /fo csv /nh");
-    }
-
-    #[test]
-    #[should_panic(expected = "invalid drive letters")]
-    fn task_script_rejects_non_letter_drive() {
-        let _ = task_script(&['C', '\''], r"C:\Program Files\rs-search\rs.exe", "S-1-5-21-1-2-3-1001");
-    }
-
-    #[test]
-    #[should_panic(expected = "invalid SID")]
-    fn task_script_rejects_invalid_sid() {
-        let _ = task_script(&['C'], r"C:\Program Files\rs-search\rs.exe", "S-1-5-21-1\"; calc");
-    }
-
-    #[test]
-    fn install_and_uninstall_scripts_cover_ntfs_and_refs_drives() {
-        let install = task_script(&['C', 'E'], r"C:\Program Files\rs-search\rs.exe", "S-1-5-21-1-2-3-1001");
-        assert!(install.contains("foreach ($d in 'C','E')"), "{install}");
-        assert!(install.contains(r#"$n = "rs-search-$d""#), "{install}");
-        assert!(install.contains(r#"-Argument "-d $d --serve --allow S-1-5-21-1-2-3-1001""#), "{install}");
-        let un = uninstall_script();
-        assert!(un.contains("Get-ScheduledTask -TaskName 'rs-search*'"), "{un}");
-        assert!(un.contains("Unregister-ScheduledTask"), "{un}");
+    fn drive_task_xml_is_a_boot_task_for_that_drive_and_user() {
+        let x = crate::repair::task_xml(r"C:\Program Files\rs-search\rs.exe", 'C', "S-1-5-21-1-2-3-1001");
+        assert!(x.contains("<BootTrigger/>"), "{x}");
+        assert!(x.contains("-d C --serve --allow S-1-5-21-1-2-3-1001"), "{x}");
+        assert!(x.contains("<UserId>S-1-5-18</UserId>"), "{x}");
+        let y = crate::repair::task_xml(r"C:\A & B\rs.exe", 'W', "S-1-5-21-1-2-3-1001");
+        assert!(y.contains(r"<Command>C:\A &amp; B\rs.exe</Command>"), "{y}");
     }
 
     #[test]
@@ -194,4 +218,3 @@ mod tests {
         assert!(!system_cache_dir().starts_with(&bogus_win));
     }
 }
-
