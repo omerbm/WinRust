@@ -94,16 +94,41 @@ jobs:
             & $dumpbin /headers $path > "win7-report\$name-headers.txt"
             $imports = Get-Content "win7-report\$name-imports.txt" -Raw
             if ($imports -notmatch 'Dump of file') { $bad += "${name}: imports dump is not a dumpbin listing"; continue }
-            # delay-loaded imports resolve at first call, not at load: the two WinRT DLLs may be
-            # delay-loaded (their callers guard on the Windows build), nothing else may.
+            # Delay-loaded imports resolve at first call, not at load. With any /DELAYLOAD present,
+            # link.exe also delay-loads the raw-dylib imports, so besides the two WinRT DLLs (whose
+            # callers guard on the Windows build) a known set of Windows 7 DLLs may appear there;
+            # their functions still have to pass the forbidden list below.
             $parts = $imports -split '(?i)delay load imports', 2
             $regular = $parts[0]
             $delay = if ($parts.Count -gt 1) { $parts[1] } else { '' }
             foreach ($p in $forbiddenDll) { if ($regular -match $p) { $bad += "${name}: DLL $p" } }
             foreach ($f in $forbiddenFn) { if ($regular -match [regex]::Escape($f)) { $bad += "${name}: FN $f" } }
-            $delayDlls = [regex]::Matches($delay, '(?m)^\s+([A-Za-z0-9_.-]+\.dll)\s*$') | ForEach-Object { $_.Groups[1].Value.ToLower() } | Sort-Object -Unique
-            foreach ($d in $delayDlls) {
-              if ($d -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll')) { $bad += "${name}: unexpected delay-loaded DLL $d" }
+            $delayWin7Dlls = @('secur32.dll', 'bluetoothapis.dll', 'comdlg32.dll', 'd2d1.dll', 'dwrite.dll', 'dxgi.dll', 'dxva2.dll', 'iphlpapi.dll', 'setupapi.dll', 'version.dll', 'wlanapi.dll')
+            $curDll = $null
+            $curText = ''
+            foreach ($line in ($delay -split "`n")) {
+              if ($line -match '^\s+([A-Za-z0-9_.-]+\.dll)\s*$') {
+                if ($null -ne $curDll) {
+                  if ($curDll -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll') + $delayWin7Dlls) {
+                    $bad += "${name}: unexpected delay-loaded DLL $curDll"
+                  }
+                  if ($curDll -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll')) {
+                    foreach ($f in $forbiddenFn) { if ($curText -match [regex]::Escape($f)) { $bad += "${name}: FN $f in delay-loaded $curDll" } }
+                  }
+                }
+                $curDll = $Matches[1].ToLower()
+                $curText = ''
+              } else {
+                $curText += $line + "`n"
+              }
+            }
+            if ($null -ne $curDll) {
+              if ($curDll -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll') + $delayWin7Dlls) {
+                $bad += "${name}: unexpected delay-loaded DLL $curDll"
+              }
+              if ($curDll -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll')) {
+                foreach ($f in $forbiddenFn) { if ($curText -match [regex]::Escape($f)) { $bad += "${name}: FN $f in delay-loaded $curDll" } }
+              }
             }
             $sub = (Get-Content "win7-report\$name-headers.txt" | Select-String 'subsystem version').Line
             Write-Host "${name}: $sub"
