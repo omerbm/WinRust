@@ -106,7 +106,7 @@ jobs:
             $delay = if ($parts.Count -gt 1) { $parts[1] } else { '' }
             foreach ($p in $forbiddenDll) { if ($regular -match $p) { $bad += "${name}: DLL $p" } }
             foreach ($f in $forbiddenFn) { if ($regular -match [regex]::Escape($f)) { $bad += "${name}: FN $f" } }
-            $delayWin7Dlls = @('secur32.dll', 'bluetoothapis.dll', 'comdlg32.dll', 'd2d1.dll', 'dwrite.dll', 'dxgi.dll', 'dxva2.dll', 'iphlpapi.dll', 'setupapi.dll', 'version.dll', 'wlanapi.dll')
+            $delayWin7Dlls = @('secur32.dll', 'bluetoothapis.dll', 'comdlg32.dll', 'd2d1.dll', 'dwrite.dll', 'dxgi.dll', 'dxva2.dll', 'iphlpapi.dll', 'setupapi.dll', 'version.dll', 'wlanapi.dll', 'wscapi.dll')
             $curDll = $null
             $curText = ''
             foreach ($line in ($delay -split "`n")) {
