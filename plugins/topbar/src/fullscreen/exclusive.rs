@@ -14,7 +14,7 @@ fn check_exclusive_ownership() -> u8 {
         if lib.is_null() {
             0
         } else {
-            GetProcAddress(lib, c"D3DKMTCheckExclusiveOwnership".as_ptr()).map(|f| f as usize).unwrap_or(0)
+            GetProcAddress(lib, c"D3DKMTCheckExclusiveOwnership".as_ptr().cast()).map(|f| f as usize).unwrap_or(0)
         }
     });
     if f == 0 {
