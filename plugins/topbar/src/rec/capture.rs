@@ -52,7 +52,7 @@ fn new_file() -> Result<PathBuf, String> {
 }
 
 unsafe fn session(r: Rt, sound: Sound) -> Result<Film, String> {
-    SetThreadDpiAwarenessContext(-4isize as _);
+    winrust_common::compat::thread_dpi_v2_enter();
     let path = new_file()?;
     let (ring, pill) = windows(r);
     if pill.is_null() {
@@ -207,7 +207,7 @@ unsafe fn open<'a>(mf: &'a mp4::Mf, r: Rt, sound: bool, path: &Path, gpu: bool) 
 /// Records until `until` is set. Ok: the file plays; with a reason in it when the recording broke off by itself (the disk
 /// is full). A file that could not be finished is removed.
 pub(super) unsafe fn capture(r: Rt, sound: Sound, path: &Path, until: &AtomicBool, gpu: bool) -> Result<Option<String>, String> {
-    SetThreadDpiAwarenessContext(-4isize as _);
+    winrust_common::compat::thread_dpi_v2_enter();
     let _ = CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
     SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED); // ends with the thread
     let Some(mf) = mp4::Mf::load() else {

@@ -148,6 +148,19 @@ pub fn is_process_critical(handle: HANDLE, critical: *mut i32) -> bool {
     }
 }
 
+type GetThreadDpiContextFn = unsafe extern "system" fn() -> *mut c_void;
+type AreDpiContextsEqualFn = unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32;
+
+/// Whether this thread's DPI awareness context is per-monitor aware V2 (Windows 10 1607+ queries;
+/// false where they do not exist, which is also the answer before Windows 10).
+pub fn thread_dpi_is_per_monitor_v2() -> bool {
+    let (Some(g), Some(a)) = (proc(user32(), b"GetThreadDpiAwarenessContext\0"), proc(user32(), b"AreDpiAwarenessContextsEqual\0")) else { return false };
+    unsafe {
+        let cur = std::mem::transmute::<usize, GetThreadDpiContextFn>(g)();
+        std::mem::transmute::<usize, AreDpiContextsEqualFn>(a)(cur, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != 0
+    }
+}
+
 /// `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` (Windows 10 1703+) when present.
 pub fn set_process_per_monitor_v2() -> bool {
     proc(user32(), b"SetProcessDpiAwarenessContext\0")

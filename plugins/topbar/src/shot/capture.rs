@@ -7,10 +7,10 @@ use windows::Win32::UI::Shell::FOLDERID_Pictures;
 /// (ms-screenclip:) does not come up without explorer as the shell. Returns the saved file's path ("": clipboard only).
 /// `topbar --shot` does the same from a command line.
 pub(crate) unsafe fn screenshot() -> Option<String> {
-    let prev = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _); // real pixels of every monitor (#77)
+    let prev = winrust_common::compat::thread_dpi_v2_enter(); // real pixels of every monitor (#77)
     let (x, y, w, h) = (GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79)); // virtual screen
     let bmp = copy_screen(x, y, w, h);
-    windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(prev);
+    winrust_common::compat::thread_dpi_restore(prev);
     save_bitmap(bmp?, &window_name(GetForegroundWindow()), false)
 }
 
@@ -22,7 +22,7 @@ pub(super) unsafe fn window_shot() -> Option<String> {
     if win.is_null() || ["Progman", "WorkerW"].contains(&String::from_utf16_lossy(&class[..n]).as_str()) {
         return screenshot();
     }
-    let prev = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
+    let prev = winrust_common::compat::thread_dpi_v2_enter();
     let mut r: RECT = zeroed();
     if DwmGetWindowAttribute(win, 9, &mut r as *mut _ as *mut _, size_of::<RECT>() as u32) != 0 {
         GetWindowRect(win, &mut r); // DWMWA_EXTENDED_FRAME_BOUNDS failed
@@ -33,7 +33,7 @@ pub(super) unsafe fn window_shot() -> Option<String> {
     r.right = r.right.min(GetSystemMetrics(76) + GetSystemMetrics(78));
     r.bottom = r.bottom.min(GetSystemMetrics(77) + GetSystemMetrics(79));
     let bmp = copy_screen(r.left, r.top, r.right - r.left, r.bottom - r.top);
-    windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(prev);
+    winrust_common::compat::thread_dpi_restore(prev);
     save_bitmap(bmp?, &window_name(win), false)
 }
 

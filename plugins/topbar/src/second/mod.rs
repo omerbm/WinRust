@@ -8,7 +8,7 @@ use super::workarea::{bar_rect_edge, work_edge};
 #[cfg(test)]
 use super::workarea::{bar_rect, work};
 use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR, MONITORINFOEXW, MonitorFromPoint};
-use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
+
 
 mod dock; // the Oxid dock on these monitors
 mod dock_anim;
@@ -147,14 +147,12 @@ pub(super) fn rect([left, top, right, bottom]: [i32; 4]) -> RECT {
     RECT { left, top, right, bottom }
 }
 
-pub(super) const PER_MONITOR_V2: isize = -4; // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
-
 /// Runs `f` as the bar window `hwnd` of one monitor: per-monitor aware, so a pixel is a real pixel and `sc` scales by that
 /// monitor's own DPI. The window used to be drawn at the primary monitor's scale and stretched by Windows, which made a
 /// portrait monitor at 175 % soft and its icons and spacing differ from the main bar; drawn natively it is as sharp as that.
 pub(super) unsafe fn at_monitor<R>(hwnd: HWND, f: impl FnOnce() -> R) -> R {
-    let ctx = SetThreadDpiAwarenessContext(PER_MONITOR_V2 as _);
-    let dpi = GetDpiForWindow(hwnd);
+    let ctx = winrust_common::compat::thread_dpi_v2_enter();
+    let dpi = winrust_common::compat::dpi_for_window(hwnd);
     let scale = SCALE.replace(if dpi == 0 { SCALE.get() } else { dpi as f32 / 96.0 });
     if DEPTH.replace(DEPTH.get() + 1) == 0 {
         BASE.set(scale);
@@ -162,7 +160,7 @@ pub(super) unsafe fn at_monitor<R>(hwnd: HWND, f: impl FnOnce() -> R) -> R {
     let out = f();
     DEPTH.set(DEPTH.get() - 1);
     SCALE.set(scale);
-    SetThreadDpiAwarenessContext(ctx);
+    winrust_common::compat::thread_dpi_restore(ctx);
     out
 }
 

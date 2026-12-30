@@ -13,10 +13,10 @@ pub(super) unsafe fn point_in_window(w: HWND, pt: POINT) -> bool {
         return false;
     }
     // MSLLHOOKSTRUCT.pt is in physical per-monitor coordinates; query GetWindowRect in PMv2 to match.
-    let ctx = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
+    let ctx = winrust_common::compat::thread_dpi_v2_enter();
     let mut r: RECT = zeroed();
     let ok = GetWindowRect(w, &mut r) != 0;
-    windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(ctx);
+    winrust_common::compat::thread_dpi_restore(ctx);
     ok && pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom
 }
 
@@ -80,7 +80,7 @@ pub(crate) unsafe fn on_external_foreground() {
 }
 
 pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hw);
+    let dpi = winrust_common::compat::dpi_for_window(hw);
     let scale = SCALE.replace(if dpi == 0 { SCALE.get() } else { dpi as f32 / 96.0 });
     let r = proc_at(hw, msg, wp, lp);
     SCALE.set(scale);

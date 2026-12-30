@@ -95,11 +95,11 @@ pub(crate) unsafe fn poll() {
         OWN_PRESS.set(false); // the release can happen outside our windows
     } else if !OWN_PRESS.get() && BUTTON_DRAG.with_borrow(|d| d.is_none()) {
         // real pixels, whatever the monitor's scale: the second bar is a per-monitor window
-        let ctx = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4_isize as _);
+        let ctx = winrust_common::compat::thread_dpi_v2_enter();
         let mut p = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
         GetCursorPos(&mut p);
         let w = WindowFromPoint(p);
-        windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(ctx);
+        winrust_common::compat::thread_dpi_restore(ctx);
         if w == BAR.load(Relaxed) as windows_sys::Win32::Foundation::HWND {
             under = Some((w, false));
         } else if second::is_bar(w) {

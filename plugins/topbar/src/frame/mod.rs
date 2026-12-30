@@ -169,7 +169,7 @@ unsafe fn hide() {
 
 unsafe fn run() {
     // real pixels on every monitor, whatever its scale
-    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    winrust_common::compat::thread_dpi_v2_enter();
     let class = wide("CaeFrameMain");
     let strip_class = wide("CaeFrameStrip");
     for name in [&class, &strip_class] {

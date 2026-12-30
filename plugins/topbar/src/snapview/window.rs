@@ -3,7 +3,7 @@
 use super::*;
 use super::cache::{MonitorSnap, PreviewAction, drop_edges, hover_edge, preview_transition};
 use super::overlay::{PREVIEW, Pmv2, SHOWN, hide, refresh_accent, show_at, window};
-use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+
 
 /// Captures every monitor's physical rectangle, work area, and effective DPI once in PMv2.
 unsafe fn snapshot_monitors() -> Vec<MonitorSnap> {
@@ -11,8 +11,7 @@ unsafe fn snapshot_monitors() -> Vec<MonitorSnap> {
         let mut mi: MONITORINFO = zeroed();
         mi.cbSize = size_of::<MONITORINFO>() as u32;
         if GetMonitorInfoW(mon, &mut mi) != 0 {
-            let (mut dpi, mut dy) = (96u32, 0u32);
-            GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dpi, &mut dy);
+            let dpi = winrust_common::compat::dpi_for_monitor(mon);
             (*(lp as *mut Vec<MonitorSnap>)).push(MonitorSnap::new(mi.rcMonitor, mi.rcWork, dpi as i32));
         }
         1

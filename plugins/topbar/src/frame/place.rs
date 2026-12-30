@@ -19,8 +19,7 @@ unsafe fn spot(m: HMONITOR) -> Option<Spot> {
     let mut info: MONITORINFO = zeroed();
     info.cbSize = size_of::<MONITORINFO>() as u32;
     if GetMonitorInfoW(m, &mut info) == 0 { return None; }
-    let (mut dpi, mut unused) = (96u32, 96u32);
-    GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut dpi, &mut unused);
+    let dpi = winrust_common::compat::dpi_for_monitor(m);
     let r = info.rcMonitor;
     Some(Spot { rect: [r.left, r.top, r.right, r.bottom], left: info.rcWork.left, dpi: dpi as i32 })
 }

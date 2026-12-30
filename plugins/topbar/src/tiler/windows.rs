@@ -2,21 +2,20 @@
 use super::*;
 use super::layout::Rect;
 use windows_sys::Win32::Graphics::Gdi::MonitorFromRect;
-use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT, GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
 
 /// Real pixels on every monitor while this lives: the bar is only system-DPI-aware, and in that mode a window on a
 /// monitor with another scale is read and placed in scaled coordinates.
-pub(crate) struct Aware(DPI_AWARENESS_CONTEXT);
+pub(crate) struct Aware(usize);
 
 impl Aware {
     pub(crate) fn new() -> Self {
-        Self(unsafe { SetThreadDpiAwarenessContext(-4isize as _) }) // PER_MONITOR_AWARE_V2
+        Self(winrust_common::compat::thread_dpi_v2_enter()) // PER_MONITOR_AWARE_V2
     }
 }
 
 impl Drop for Aware {
     fn drop(&mut self) {
-        unsafe { SetThreadDpiAwarenessContext(self.0) };
+        winrust_common::compat::thread_dpi_restore(self.0);
     }
 }
 
@@ -27,11 +26,10 @@ pub(super) unsafe fn monitor(w: HWND) -> Option<(Rect, Rect, i32)> {
         None => MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST),
     };
     let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..zeroed() };
-    let (mut dpi, mut dy) = (96u32, 96u32);
     if GetMonitorInfoW(m, &mut mi) == 0 {
         return None;
     }
-    GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut dpi, &mut dy);
+    let dpi = winrust_common::compat::dpi_for_monitor(m);
     let r = |r: RECT| [r.left, r.top, r.right, r.bottom];
     Some((r(mi.rcMonitor), r(mi.rcWork), dpi as i32))
 }

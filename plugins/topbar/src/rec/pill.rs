@@ -36,9 +36,7 @@ pub(super) unsafe fn windows(r: Rt) -> (HWND, HWND) {
     let mon = MonitorFromRect(&RECT { left: r.0, top: r.1, right: r.2, bottom: r.3 }, MONITOR_DEFAULTTONEAREST);
     GetMonitorInfoW(mon, &mut mi);
     let (m, work) = (mi.rcMonitor, mi.rcWork);
-    let (mut dpi, mut dy) = (96u32, 96u32);
-    GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dpi, &mut dy);
-    let dpi = dpi.max(96) as i32;
+    let dpi = winrust_common::compat::dpi_for_monitor(mon).max(96) as i32;
     let px = |v: i32| v * dpi / 96;
 
     let hi = GetModuleHandleW(null());

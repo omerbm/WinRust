@@ -7,7 +7,6 @@
 use super::*;
 use windows_sys::Win32::{
     Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmGetColorizationColor},
-    UI::HiDpi::{DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetThreadDpiAwarenessContext},
 };
 
 /// RECT as a tuple: windows-sys gives it neither PartialEq nor Debug.

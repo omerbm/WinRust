@@ -2,7 +2,6 @@
 use super::*;
 use windows_sys::Win32::UI::{
     Controls::{DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED},
-    HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext},
 };
 
 const ACTION: i32 = 101;
@@ -159,14 +158,13 @@ pub(crate) unsafe fn confirm(icon: &'static str, question: String, verb: &'stati
 
 /// Asks with this dialog on the screen of the pointer and waits: the id of the button, or IDCANCEL (Esc, or no dialog).
 pub(crate) unsafe fn ask_choice(owner: HWND, icon: (&'static str, u32), brand: &'static str, text: &str, buttons: &[Button]) -> i32 {
-    let ctx = SetThreadDpiAwarenessContext(-4isize as _);
+    let ctx = winrust_common::compat::thread_dpi_v2_enter();
     let mut point = zeroed();
     GetCursorPos(&mut point);
     let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
     let mut info: MONITORINFO = zeroed();
     info.cbSize = size_of::<MONITORINFO>() as u32;
-    let (mut dx, mut dy) = (96, 96);
-    GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+    let dx = winrust_common::compat::dpi_for_monitor(monitor);
     let id = if GetMonitorInfoW(monitor, &mut info) != 0 {
         let prompt = Prompt { icon, brand, text, buttons, dpi: dx as i32, work: info.rcWork };
         // DWORD-aligned empty DLGTEMPLATE, followed by zero menu, class and title words.
@@ -175,7 +173,7 @@ pub(crate) unsafe fn ask_choice(owner: HWND, icon: (&'static str, u32), brand: &
         DialogBoxIndirectParamW(GetModuleHandleW(null()), template.as_ptr().cast(), owner,
             Some(dialog_proc), &prompt as *const Prompt as isize) as i32
     } else { IDCANCEL };
-    SetThreadDpiAwarenessContext(ctx);
+    winrust_common::compat::thread_dpi_restore(ctx);
     id
 }
 

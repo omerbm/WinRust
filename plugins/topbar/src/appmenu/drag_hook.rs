@@ -10,7 +10,6 @@ use std::sync::{
 };
 use windows_sys::Win32::{
     System::Threading::{GetCurrentThread, GetCurrentThreadId, SetThreadPriority},
-    UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
 };
 
 const WM_SYNC_DRAG_HOOK: u32 = WM_APP + 1;
@@ -157,7 +156,7 @@ unsafe fn sync_worker(tid: u32, hook: &mut HHOOK) {
 unsafe fn drag_hook_thread() {
     // Same priority as `kb_hook`: mouse input must never stall behind background work.
     SetThreadPriority(GetCurrentThread(), 15); // THREAD_PRIORITY_TIME_CRITICAL
-    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    winrust_common::compat::thread_dpi_v2_enter();
     let mut msg: MSG = zeroed();
     PeekMessageW(&mut msg, null_mut(), 0, 0, PM_NOREMOVE); // create message queue before publishing tid
     let tid = GetCurrentThreadId();

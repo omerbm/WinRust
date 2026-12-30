@@ -56,9 +56,8 @@ unsafe fn pointer_monitor(vx: i32, vy: i32, bounds: Rect) -> Rect {
 
 /// The scale of the monitor at `p`, a point of the screen.
 unsafe fn scale_at(p: POINT) -> f32 {
-    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-    let (mut dx, mut dy) = (96u32, 96u32);
-    GetDpiForMonitor(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+
+    let dx = winrust_common::compat::dpi_for_monitor(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST));
     (dx as f32 / 96.0).max(1.0)
 }
 
@@ -97,7 +96,7 @@ pub(crate) unsafe fn run(video: bool) {
 
 pub(super) unsafe fn run_with_key(video: bool, key: u32) {
     // physical pixels on every monitor: with system awareness a secondary monitor at another scale is cut short (#77)
-    windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
+    winrust_common::compat::thread_dpi_v2_enter();
     let (vx, vy, w, h) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
     if w <= 0 || h <= 0 {
         return;

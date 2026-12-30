@@ -269,8 +269,7 @@ pub unsafe fn show() {
     QUERY.with_borrow_mut(|q| q.clear());
 
     let anchor = anchor(target);
-    let (mut dpi, mut dy) = (96, 96);
-    windows_sys::Win32::UI::HiDpi::GetDpiForMonitor(anchor.1, 0, &mut dpi, &mut dy); // 0: MDT_EFFECTIVE_DPI
+    let dpi = winrust_common::compat::dpi_for_monitor(anchor.1);
     super::input::PICKER_SCALE.set(dpi as f32 / 96.0);
     let (w, h) = super::input::at_scale(|| (sc(W_DP), sc(H_DP)));
     if hw.is_null() {

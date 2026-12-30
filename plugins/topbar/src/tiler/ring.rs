@@ -91,7 +91,7 @@ impl Ring {
 
     /// `k` runs from 0 to 1 as the ring appears: it brightens and its gradient turns into place.
     unsafe fn draw(&mut self, target: HWND, color: u32, [l, t, r, b]: [i32; 4], k: f32) {
-        let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(target).max(96) as f32 / 96.0;
+        let dpi = winrust_common::compat::dpi_for_window(target).max(96) as f32 / 96.0;
         let pad = (PAD as f32 * dpi).round() as i32;
         let (w, h) = (r - l + 2 * pad, b - t + 2 * pad);
         if w <= 2 * pad || h <= 2 * pad || !self.room(w, h) {

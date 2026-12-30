@@ -6,10 +6,9 @@ use super::wnd::proc;
 /// The bar's rectangle on the monitor `m` in real pixels: the window is per-monitor aware.
 pub(super) unsafe fn real_bar(m: [i32; 4]) -> [i32; 4] {
     let mon = MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST);
-    let ctx = SetThreadDpiAwarenessContext(PER_MONITOR_V2 as _);
+    let ctx = winrust_common::compat::thread_dpi_v2_enter();
     // asked as a per-monitor aware thread: a system-aware one is told the system DPI (96 here) for every monitor
-    let (mut dx, mut dy) = (96u32, 96u32);
-    GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+    let dx = winrust_common::compat::dpi_for_monitor(mon);
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     let known = GetMonitorInfoW(mon, &mut mi) != 0;
@@ -20,7 +19,7 @@ pub(super) unsafe fn real_bar(m: [i32; 4]) -> [i32; 4] {
         dock::place_of([r.left, r.top, r.right, r.bottom], crate::mon_id(mon))
     });
     SCALE.set(scale);
-    SetThreadDpiAwarenessContext(ctx);
+    winrust_common::compat::thread_dpi_restore(ctx);
     let edge = current_edge();
     if known {
         let r = mi.rcMonitor;
@@ -35,9 +34,9 @@ pub(super) unsafe fn real_bar(m: [i32; 4]) -> [i32; 4] {
 /// whichever context the caller happened to be in. Every rectangle this module compares or hands to `set_work_area`
 /// has to come from one such run, or a mixed-DPI setup mixes physical and virtualized pixels.
 unsafe fn per_monitor<R>(f: impl FnOnce() -> R) -> R {
-    let ctx = SetThreadDpiAwarenessContext(PER_MONITOR_V2 as _);
+    let ctx = winrust_common::compat::thread_dpi_v2_enter();
     let out = f();
-    SetThreadDpiAwarenessContext(ctx);
+    winrust_common::compat::thread_dpi_restore(ctx);
     out
 }
 
@@ -246,7 +245,7 @@ pub(crate) unsafe fn update(main: HWND) {
             let dock = crate::mac_dock();
             let b = if dock { dock::stands(w) } else { real_bar(m) };
             let hmon = MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST);
-            let edge_px = { let (mut dx, mut dy) = (96u32, 96u32); GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy); let s = SCALE.replace(dx as f32 / 96.0); let px = crate::edge::edge_px(); SCALE.set(s); px };
+            let edge_px = { let dx = winrust_common::compat::dpi_for_monitor(hmon); let s = SCALE.replace(dx as f32 / 96.0); let px = crate::edge::edge_px(); SCALE.set(s); px };
             let over = if dock { dock::over(m, b, (pt.x, pt.y), shown) || crate::shelf::under_at(w as isize, m, pt) } else { workarea::over_edge(m, b, (pt.x, pt.y), shown, edge, edge_px) };
             let id = crate::mon_id(hmon);
             let hides = match own::lend(id, |_, _| i18n::style::autohide_mode()) {

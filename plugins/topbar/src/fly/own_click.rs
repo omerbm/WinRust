@@ -27,10 +27,10 @@ unsafe fn pressed_on_ours(panel: HWND) -> bool {
         return false;
     }
     // real pixels, as `point_in_window` compares them
-    let ctx = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
+    let ctx = winrust_common::compat::thread_dpi_v2_enter();
     let mut pt: POINT = zeroed();
     let got = GetCursorPos(&mut pt) != 0;
-    windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(ctx);
+    winrust_common::compat::thread_dpi_restore(ctx);
     got && (wnd::point_in_window(panel, pt) || wnd::point_in_any_bar(pt))
 }
 

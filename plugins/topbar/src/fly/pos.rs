@@ -138,10 +138,10 @@ pub(super) fn map_coord(v: i32, from_lo: i32, from_hi: i32, to_lo: i32, to_hi: i
 /// Runs `f` in PER_MONITOR_AWARE_V2 at the main bar monitor's live DPI, passing its real physical rect and `barmon::rect()`.
 pub(super) unsafe fn at_main_bar<R>(f: impl FnOnce([i32; 4], [i32; 4]) -> R) -> R {
     use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
-    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
+
     let sys_mon = crate::barmon::rect();
     let bar_hw = crate::BAR.load(Relaxed) as HWND;
-    let ctx = SetThreadDpiAwarenessContext(-4isize as _); // PER_MONITOR_AWARE_V2
+    let ctx = winrust_common::compat::thread_dpi_v2_enter(); // PER_MONITOR_AWARE_V2
     // not MonitorFromWindow(bar): an auto-hidden bar waits past its monitor's edge, which may be on another monitor
     let hmon = if !bar_hw.is_null() && IsWindow(bar_hw) != 0 {
         crate::barmon::hmon()
@@ -155,30 +155,29 @@ pub(super) unsafe fn at_main_bar<R>(f: impl FnOnce([i32; 4], [i32; 4]) -> R) -> 
     } else {
         sys_mon
     };
-    let (mut dx, mut dy) = (0u32, 0u32);
-    let live_scale = if !hmon.is_null() && GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx > 0 {
-        dx as f32 / 96.0
+    let live_scale = if !hmon.is_null() {
+        winrust_common::compat::dpi_for_monitor(hmon) as f32 / 96.0
     } else {
         SCALE.get()
     };
     let prev_scale = SCALE.replace(live_scale);
     let out = f(mon, sys_mon);
     SCALE.set(prev_scale);
-    SetThreadDpiAwarenessContext(ctx);
+    winrust_common::compat::thread_dpi_restore(ctx);
     out
 }
 
 /// Runs `f` with the rectangle of `bar` in real pixels (what the panel's window uses) and at its monitor's scale.
 pub(super) unsafe fn at_bar(bar: HWND, f: impl FnOnce(RECT)) {
-    use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, SetThreadDpiAwarenessContext};
-    let ctx = SetThreadDpiAwarenessContext(-4isize as _); // PER_MONITOR_AWARE_V2
+
+    let ctx = winrust_common::compat::thread_dpi_v2_enter(); // PER_MONITOR_AWARE_V2
     let mut b: RECT = zeroed();
     GetWindowRect(bar, &mut b);
-    let dpi = GetDpiForWindow(bar);
+    let dpi = winrust_common::compat::dpi_for_window(bar);
     let scale = SCALE.replace(if dpi == 0 { SCALE.get() } else { dpi as f32 / 96.0 });
     f(b);
     SCALE.set(scale);
-    SetThreadDpiAwarenessContext(ctx);
+    winrust_common::compat::thread_dpi_restore(ctx);
 }
 
 /// The left edge of the panel `k`, `w` wide, over another monitor's bar from `left` to `right`. The Oxid dock and a bar with

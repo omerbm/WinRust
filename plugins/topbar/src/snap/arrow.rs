@@ -61,8 +61,7 @@ unsafe fn monitor_of_area(area: [i32; 4]) -> Option<([i32; 4], [i32; 4], i32)> {
     if GetMonitorInfoW(m, &mut mi) == 0 {
         return None;
     }
-    let (mut dx, mut dy) = (96u32, 96u32);
-    windows_sys::Win32::UI::HiDpi::GetDpiForMonitor(m, 0, &mut dx, &mut dy); // 0: MDT_EFFECTIVE_DPI
+    let dx = winrust_common::compat::dpi_for_monitor(m);
     Some((arr(mi.rcWork), arr(mi.rcMonitor), dx.max(96) as i32))
 }
 
@@ -139,7 +138,7 @@ pub(super) unsafe fn remember_drag(w: HWND) {
     let mut r: RECT = zeroed();
     GetWindowRect(w, &mut r);
     let from = snapview::from();
-    let tol = 16 * windows_sys::Win32::UI::HiDpi::GetDpiForWindow(w).max(96) as i32 / 96;
+    let tol = 16 * winrust_common::compat::dpi_for_window(w).max(96) as i32 / 96;
     if !all.iter().any(|&(work, _)| crate::winkeys::covers(from, work)) {
         if all.iter().any(|&(work, _)| state_of(false, from, work, tol) != State::Normal) {
             return;
@@ -168,9 +167,9 @@ unsafe fn tell_drag(w: HWND) {
 pub(crate) unsafe fn win_arrow(key: usize, shift: bool) {
     // real pixels of every monitor: the bar runs system-DPI-aware, and in that mode a window on a monitor with another scale
     // (the side monitor at 175 %) is read and placed in scaled coordinates: it came out the wrong size
-    let ctx = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _); // PER_MONITOR_AWARE_V2
+    let ctx = winrust_common::compat::thread_dpi_v2_enter(); // PER_MONITOR_AWARE_V2
     arrow(key, shift);
-    windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(ctx);
+    winrust_common::compat::thread_dpi_restore(ctx);
     snap_group::refresh();
 }
 
@@ -185,7 +184,7 @@ unsafe fn arrow(key: usize, shift: bool) {
     let works: Vec<[i32; 4]> = all.iter().map(|&(wk, _)| wk).collect();
     let style = GetWindowLongW(w, GWL_STYLE) as u32;
     let sizable = style & WS_THICKFRAME != 0;
-    let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(w).max(96) as i32;
+    let dpi = winrust_common::compat::dpi_for_window(w).max(96) as i32;
     let state = state_of(IsZoomed(w) != 0, arr(frame(w)), work, 16 * dpi / 96);
     if shift {
         // Win+Shift+Left/Right: the same window on the next monitor, maximized stays maximized, a half stays that half

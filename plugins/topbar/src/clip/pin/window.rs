@@ -28,7 +28,7 @@ fn spawn_view(bmp: HBITMAP, source: (i32, i32), view: Rect) {
     let (x, y, w, h) = (view.left, view.top, view.w(), view.h());
     let bmp_raw = bmp as isize;
     crate::shared::spawn(move || unsafe {
-        windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
+        winrust_common::compat::thread_dpi_v2_enter();
         let (cls, hi) = (crate::wide("WinRustSnipPin"), GetModuleHandleW(null()));
         let mut wc: WNDCLASSW = zeroed();
         wc.lpfnWndProc = Some(pin_proc);

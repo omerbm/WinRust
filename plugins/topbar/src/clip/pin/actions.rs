@@ -18,7 +18,7 @@ pub(crate) unsafe fn global(command: usize) {
 unsafe fn paste() {
     use windows_sys::Win32::System::DataExchange::*;
     let bar = crate::BAR.load(Relaxed) as HWND;
-    windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
+    winrust_common::compat::thread_dpi_v2_enter();
     let mut bmp = null_mut();
     if IsClipboardFormatAvailable(2) != 0 && OpenClipboard(bar) != 0 {
         let raw = GetClipboardData(2);

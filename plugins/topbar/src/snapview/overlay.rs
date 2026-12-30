@@ -1,25 +1,21 @@
 //! Per-monitor DPI scope and translucent snap preview overlay window (creation, z-order, painting, WndProc).
 
 use super::*;
-use windows_sys::Win32::UI::HiDpi::{AreDpiAwarenessContextsEqual, GetThreadDpiAwarenessContext};
 
-pub(super) struct Pmv2(DPI_AWARENESS_CONTEXT);
+pub(super) struct Pmv2(usize);
 
 impl Pmv2 {
     pub(super) unsafe fn enter() -> Pmv2 {
-        let cur = GetThreadDpiAwarenessContext();
-        if !cur.is_null() && AreDpiAwarenessContextsEqual(cur, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != 0 {
-            return Pmv2(null_mut());
+        if winrust_common::compat::thread_dpi_is_per_monitor_v2() {
+            return Pmv2(winrust_common::compat::NO_THREAD_CONTEXT);
         }
-        Pmv2(SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
+        Pmv2(winrust_common::compat::thread_dpi_v2_enter())
     }
 }
 
 impl Drop for Pmv2 {
     fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe { SetThreadDpiAwarenessContext(self.0) };
-        }
+        winrust_common::compat::thread_dpi_restore(self.0);
     }
 }
 
@@ -132,7 +128,7 @@ unsafe fn paint(h: HWND) {
         c
     });
     let edge = mix(fill, rgb(255, 255, 255), 0.45);
-    let dpi = GetDpiForWindow(h).max(96) as i32;
+    let dpi = winrust_common::compat::dpi_for_window(h).max(96) as i32;
     let (bw, rad) = ((2 * dpi / 96).max(1), 16 * dpi / 96);
     let brush = CreateSolidBrush(fill);
     let pen = CreatePen(PS_INSIDEFRAME, bw, edge);

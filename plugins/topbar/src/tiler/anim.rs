@@ -112,7 +112,7 @@ fn step() -> bool {
 }
 
 unsafe fn run() {
-    windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _); // PER_MONITOR_AWARE_V2, as the tiler
+    winrust_common::compat::thread_dpi_v2_enter(); // PER_MONITOR_AWARE_V2, as the tiler
     let mut msg: MSG = zeroed();
     PeekMessageW(&mut msg, null_mut(), 0, 0, PM_NOREMOVE); // makes the queue before anyone posts to it
     WORK.lock().unwrap().thread = windows_sys::Win32::System::Threading::GetCurrentThreadId();

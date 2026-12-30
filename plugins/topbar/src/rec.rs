@@ -4,7 +4,7 @@
 use super::*;
 use std::{path::Path, sync::atomic::AtomicI64, time::{Duration, Instant}};
 use windows_sys::Win32::System::Power::{ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
-use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
+
 
 mod gpu;
 mod mp4;
@@ -51,7 +51,7 @@ mod tests {
     /// `cargo test -p topbar --bin topbar recording_ -- --ignored --test-threads 1`
     unsafe fn record_a_window(name: &str, gpu: bool, secs: f32) {
         let path = std::env::temp_dir().join(format!("winrust-{name}.mp4"));
-        SetThreadDpiAwarenessContext(-4isize as _);
+        winrust_common::compat::thread_dpi_v2_enter();
         let (x, y, w, h) = (80, 80, 643, 361); // odd on purpose
         let hw = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(), WS_POPUP | WS_VISIBLE, x, y, w, h, null_mut(), null_mut(), null_mut(), null());
         let begin = Instant::now();
@@ -129,7 +129,7 @@ mod tests {
     #[ignore]
     fn recording_keeps_the_colours() {
         unsafe {
-            SetThreadDpiAwarenessContext(-4isize as _);
+            winrust_common::compat::thread_dpi_v2_enter();
             let _ = CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
             let mf = mp4::Mf::load().unwrap();
             for (w, h, on_gpu) in [(642usize, 360usize, false), (642, 360, true), (1282, 720, false), (1282, 720, true)] {
@@ -231,7 +231,7 @@ mod tests {
     #[ignore]
     fn recording_leaves_a_pause_out() {
         unsafe {
-            SetThreadDpiAwarenessContext(-4isize as _);
+            winrust_common::compat::thread_dpi_v2_enter();
             let path = std::env::temp_dir().join("winrust-pause.mp4");
             let r = (80, 80, 480, 380);
             let (ring, pill) = windows(r);
@@ -280,7 +280,7 @@ mod tests {
     #[ignore]
     fn recording_the_whole_screen_keeps_up() {
         unsafe {
-            SetThreadDpiAwarenessContext(-4isize as _);
+            winrust_common::compat::thread_dpi_v2_enter();
             let path = std::env::temp_dir().join("winrust-screen.mp4");
             let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
             TIME.store(0, Relaxed);

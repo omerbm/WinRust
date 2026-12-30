@@ -34,7 +34,7 @@ pub(crate) unsafe fn show(bar: HWND, saved: bool) {
     info.cbSize = size_of::<MONITORINFO>() as u32;
     GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut info);
     let area = info.rcWork;
-    let k = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(bar) as i32;
+    let k = winrust_common::compat::dpi_for_window(bar) as i32;
     let h = 40 * k / 96;
     let label = crate::wide(hint_label(saved));
     let dc = CreateCompatibleDC(null_mut());

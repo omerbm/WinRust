@@ -44,7 +44,7 @@ jobs:
           cargo fetch --locked --manifest-path plugins/rust-search/Cargo.toml
           python -X utf8 scripts\patch-windows-core-win7.py
       - name: Build workspace plugins for x86_64-win7-windows-msvc
-        run: cargo +nightly build --release --locked -p rs-du -p wiztree -p photoview -p reshell -p rust-shortcuts -p wintools -p rtaskmgr-win32 -p rust-explorer --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
+        run: cargo +nightly build --release --locked -p rs-du -p wiztree -p photoview -p reshell -p rust-shortcuts -p wintools -p rtaskmgr-win32 -p rust-explorer -p topbar --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
       - name: Build rust-search (own project, panic unwind)
         working-directory: plugins/rust-search
         run: cargo +nightly build --release --locked --target x86_64-win7-windows-msvc "-Zbuild-std=std"
@@ -62,7 +62,7 @@ jobs:
           $forbiddenFn = @(
             'GetDpiForWindow', 'SetProcessDpiAwarenessContext', 'SetThreadDpiAwarenessContext',
             'GetDpiForMonitor', 'AdjustWindowRectExForDpi', 'GetSystemMetricsForDpi',
-            'SystemParametersInfoForDpi',
+            'SystemParametersInfoForDpi', 'GetThreadDpiAwarenessContext', 'AreDpiAwarenessContextsEqual',
             'GetProcessInformation', 'SetProcessInformation', 'GetThreadInformation', 'SetThreadInformation',
             'RoInitialize', 'RoGetActivationFactory', 'RoActivateInstance', 'WindowsCreateString',
             'WindowsGetStringRawBuffer', 'CreateFile2', 'GetSystemTimePreciseAsFileTime',
@@ -78,6 +78,7 @@ jobs:
             'wintools'       = "$rel\wintools.exe"
             'rtaskmgr'       = "$rel\rtaskmgr-win32.exe"
             'rust-explorer'  = "$rel\rust-explorer.exe"
+            'topbar'         = "$rel\topbar.exe"
             'rs'             = "plugins\rust-search\target\x86_64-win7-windows-msvc\release\rs.exe"
             'rs-launcher'    = "plugins\rust-search\target\x86_64-win7-windows-msvc\release\rs-launcher.exe"
           }
@@ -99,6 +100,7 @@ jobs:
             exit 1
           }
           Write-Host "import audit clean for $($exes.Count) exes"
+      # no topbar probe: it hides the taskbar; the import audit above is its CI check
       - name: Smoke probes (usage exits + start-and-kill for the window programs)
         if: always()
         run: |
@@ -150,6 +152,7 @@ jobs:
             target/x86_64-win7-windows-msvc/release/wintools.exe
             target/x86_64-win7-windows-msvc/release/rtaskmgr-win32.exe
             target/x86_64-win7-windows-msvc/release/rust-explorer.exe
+            target/x86_64-win7-windows-msvc/release/topbar.exe
             plugins/rust-search/target/x86_64-win7-windows-msvc/release/rs.exe
             plugins/rust-search/target/x86_64-win7-windows-msvc/release/rs-launcher.exe
             win7-report/**

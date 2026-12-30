@@ -3,7 +3,7 @@ use super::*;
 use winrust_common::audio::{Endpoint, name};
 use windows_sys::Win32::{
     System::SystemServices::{SS_ENDELLIPSIS, SS_NOPREFIX},
-    UI::{Controls::{EM_SETLIMITTEXT, EM_SETSEL}, HiDpi::{AdjustWindowRectExForDpi, GetDpiForMonitor, MDT_EFFECTIVE_DPI}},
+    UI::Controls::{EM_SETLIMITTEXT, EM_SETSEL},
 };
 
 const EDIT: i32 = 101;
@@ -21,11 +21,10 @@ unsafe fn init(h: HWND, prompt: &Prompt<'_>) -> bool {
     let monitor = MonitorFromPoint(prompt.at, MONITOR_DEFAULTTONEAREST);
     let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..zeroed() };
     if GetMonitorInfoW(monitor, &mut info) == 0 { return false; }
-    let (mut dpi, mut dy) = (96, 96);
-    GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dy);
+    let dpi = winrust_common::compat::dpi_for_monitor(monitor);
     let px = |n| (n * dpi as i32 + 48) / 96;
     let mut rc = RECT { left: 0, top: 0, right: px(382), bottom: px(146) };
-    AdjustWindowRectExForDpi(&mut rc, STYLE, 0, WS_EX_TOPMOST, dpi);
+    winrust_common::compat::adjust_window_rect_ex_for_dpi(&mut rc, STYLE, false, WS_EX_TOPMOST, dpi);
     let (w, height) = (rc.right - rc.left, rc.bottom - rc.top);
     let work = info.rcWork;
     let x = (prompt.at.x - w / 2).min(work.right - w).max(work.left);
