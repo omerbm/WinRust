@@ -130,10 +130,6 @@ pub fn suspend(pid: u32, on: bool) -> bool {
 
 /// Режим эффективности: низкий приоритет + энергосбережение (EcoQoS). `on = false` возвращает обычный режим.
 pub fn set_efficiency(pid: u32, on: bool) -> bool {
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn SetProcessInformation(h: HANDLE, class: i32, info: *const std::ffi::c_void, size: u32) -> i32;
-    }
     #[repr(C)]
     struct Throttle {
         version: u32,
@@ -146,7 +142,7 @@ pub fn set_efficiency(pid: u32, on: bool) -> bool {
     let apply = |h| unsafe {
         // control = 0 при выключении: троттлинг снова решает Windows (control = 1, state = 0 запретил бы его)
         let t = Throttle { version: 1, control: on as u32 /*EXECUTION_SPEED*/, state: on as u32 };
-        let a = SetProcessInformation(h, 4 /*ProcessPowerThrottling*/, &t as *const _ as *const _, std::mem::size_of::<Throttle>() as u32) != 0;
+        let a = winrust_common::compat::set_process_information(h, 4 /*ProcessPowerThrottling*/, (&raw const t).cast(), std::mem::size_of::<Throttle>() as u32);
         let mut before = BEFORE.lock().unwrap();
         let found = before.iter().position(|b| b.0 == pid);
         let old = found.map(|i| before.swap_remove(i).1);

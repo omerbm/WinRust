@@ -9,7 +9,7 @@ pub use windows_sys::Win32::{
 use windows_sys::Win32::{
     Graphics::Gdi::*,
     System::LibraryLoader::GetModuleHandleW,
-    UI::{HiDpi::GetDpiForSystem, Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass}},
+    UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
 };
 
 /// Resource id of this tool's icon (app.rc), set once by main.
@@ -25,7 +25,7 @@ pub fn from_w(b: &[u16]) -> String {
 
 /// Logical (96 dpi) pixels to physical.
 pub fn px(v: i32) -> i32 {
-    v * unsafe { GetDpiForSystem() } as i32 / 96
+    v * winrust_common::compat::dpi_for_system() as i32 / 96
 }
 
 pub fn send(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {

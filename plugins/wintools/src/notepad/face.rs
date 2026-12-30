@@ -2,7 +2,7 @@
 use super::codec::write_atomic;
 use crate::gui::*;
 use std::path::PathBuf;
-use windows_sys::Win32::{Graphics::Gdi::LOGFONTW, UI::HiDpi::GetDpiForSystem};
+use windows_sys::Win32::Graphics::Gdi::LOGFONTW;
 
 fn file() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"WinRust\notepad-font.txt"))
@@ -31,7 +31,7 @@ fn parse(s: &str, dpi: i32) -> Option<LOGFONTW> {
 }
 
 pub(super) fn load() -> Option<LOGFONTW> {
-    parse(&std::fs::read_to_string(file()?).ok()?, unsafe { GetDpiForSystem() } as i32)
+    parse(&std::fs::read_to_string(file()?).ok()?, winrust_common::compat::dpi_for_system() as i32)
 }
 
 pub(super) fn keep(f: &LOGFONTW) {
@@ -39,7 +39,7 @@ pub(super) fn keep(f: &LOGFONTW) {
     if let Some(dir) = p.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let _ = write_atomic(&p, line(f, unsafe { GetDpiForSystem() } as i32).as_bytes()); // not kept, it still holds for this window
+    let _ = write_atomic(&p, line(f, winrust_common::compat::dpi_for_system() as i32).as_bytes()); // not kept, it still holds for this window
 }
 
 #[cfg(test)]
