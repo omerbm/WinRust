@@ -39,6 +39,10 @@ def patch(path: str, required: bool) -> int:
         text = f.read()
     new, count = PATTERN.subn(r"\g<1>ole32.dll\g<2>", text)
     if count == 0:
+        # a restored cache can hold this file already patched by an earlier run
+        if re.search(r'link!\("ole32\.dll" "system" fn (?:CoTaskMemAlloc|CoTaskMemFree)\b', text):
+            print(f"note: classic COM links already point at ole32.dll in {path}")
+            return 0
         if required:
             print(f"error: no combase links to patch in {path} (bindings layout changed?)")
             sys.exit(1)
