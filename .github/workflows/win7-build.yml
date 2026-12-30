@@ -44,11 +44,11 @@ jobs:
           cargo fetch --locked --manifest-path plugins/rust-search/Cargo.toml
           python -X utf8 scripts\patch-windows-core-win7.py
       - name: Build workspace plugins for x86_64-win7-windows-msvc
-        run: cargo +nightly build --release --locked -p rs-du -p wiztree -p photoview -p reshell -p rust-shortcuts -p wintools -p rtaskmgr-win32 -p rust-explorer -p rs-shell -p rs-wallpaper --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
-      - name: Build topbar (combase delay-loaded; WinRT features self-disable below Windows 10)
-        run: cargo +nightly build --release --locked -p topbar --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
+        run: cargo +nightly build --release --locked -p rs-du -p wiztree -p photoview -p reshell -p rust-shortcuts -p wintools -p rtaskmgr-win32 -p rs-shell --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
+      - name: Build topbar, rust-explorer, rs-wallpaper (WinRT delay-loaded; guarded entry points)
+        run: cargo +nightly build --release --locked -p topbar -p rust-explorer -p rs-wallpaper --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
         env:
-          RUSTFLAGS: -C link-arg=/DELAYLOAD:combase.dll -C link-arg=/DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll
+          RUSTFLAGS: -C link-arg=/DELAYLOAD:combase.dll -C link-arg=/DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll -C link-arg=/DELAYLOAD:api-ms-win-core-winrt-error-l1-1-0.dll
       - name: Build rust-search (own project, panic unwind)
         working-directory: plugins/rust-search
         run: cargo +nightly build --release --locked --target x86_64-win7-windows-msvc "-Zbuild-std=std"
@@ -62,13 +62,13 @@ jobs:
           # GetFileInformationByHandleEx / SetFileInformationByHandle are deliberately not forbidden:
           # both are Windows Vista+ functions present in stock Windows 7 kernel32 (only some
           # information classes are Windows 8+), and std's fs module imports them itself.
-          $forbiddenDll = @('combase\.dll')
+          $forbiddenDll = @('combase\.dll', 'api-ms-win-core-winrt')
           $forbiddenFn = @(
             'GetDpiForWindow', 'SetProcessDpiAwarenessContext', 'SetThreadDpiAwarenessContext',
             'GetDpiForMonitor', 'AdjustWindowRectExForDpi', 'GetSystemMetricsForDpi',
             'SystemParametersInfoForDpi', 'GetThreadDpiAwarenessContext', 'AreDpiAwarenessContextsEqual',
             'GetProcessInformation', 'SetProcessInformation', 'GetThreadInformation', 'SetThreadInformation',
-            'RoInitialize', 'RoGetActivationFactory', 'RoActivateInstance', 'WindowsCreateString',
+            'RoInitialize', 'RoGetActivationFactory', 'RoActivateInstance', 'RoGetErrorReportingFlags', 'RoSetErrorReportingFlags', 'WindowsCreateString',
             'WindowsGetStringRawBuffer', 'CreateFile2', 'GetSystemTimePreciseAsFileTime',
             'IsProcessCritical', 'GetProcessMitigationPolicy', 'SetProcessMitigationPolicy'
           )
@@ -111,10 +111,10 @@ jobs:
             foreach ($line in ($delay -split "`n")) {
               if ($line -match '^\s+([A-Za-z0-9_.-]+\.dll)\s*$') {
                 if ($null -ne $curDll) {
-                  if ($curDll -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll') + $delayWin7Dlls) {
+                  if ($curDll -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll', 'api-ms-win-core-winrt-error-l1-1-0.dll') + $delayWin7Dlls) {
                     $bad += "${name}: unexpected delay-loaded DLL $curDll"
                   }
-                  if ($curDll -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll')) {
+                  if ($curDll -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll', 'api-ms-win-core-winrt-error-l1-1-0.dll')) {
                     foreach ($f in $forbiddenFn) { if ($curText -match [regex]::Escape($f)) { $bad += "${name}: FN $f in delay-loaded $curDll" } }
                   }
                 }
@@ -125,10 +125,10 @@ jobs:
               }
             }
             if ($null -ne $curDll) {
-              if ($curDll -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll') + $delayWin7Dlls) {
+              if ($curDll -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll', 'api-ms-win-core-winrt-error-l1-1-0.dll') + $delayWin7Dlls) {
                 $bad += "${name}: unexpected delay-loaded DLL $curDll"
               }
-              if ($curDll -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll')) {
+              if ($curDll -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll', 'api-ms-win-core-winrt-error-l1-1-0.dll')) {
                 foreach ($f in $forbiddenFn) { if ($curText -match [regex]::Escape($f)) { $bad += "${name}: FN $f in delay-loaded $curDll" } }
               }
             }

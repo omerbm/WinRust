@@ -10,7 +10,7 @@ use windows_sys::Win32::{
     Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND},
     Graphics::Gdi::*,
     System::{LibraryLoader::GetModuleHandleW, Threading::{CreateMutexW, GetCurrentThreadId}},
-    UI::{HiDpi::*, WindowsAndMessaging::*},
+    UI::WindowsAndMessaging::*,
 };
 mod covering;
 mod host;
@@ -104,7 +104,7 @@ fn main() -> windows_core::Result<()> {
         if GetLastError() == ERROR_ALREADY_EXISTS {
             return Ok(()); // the running one follows the settings file
         }
-        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        winrust_common::dpi::per_monitor_aware_v2();
         CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
         MFStartup(MF_VERSION, MFSTARTUP_FULL)?;
         let class = wide("WinRustWallpaper");

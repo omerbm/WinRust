@@ -121,6 +121,7 @@ impl Surface {
 
 /// A player in `hwnd`; `dxgi`: the shared device, None = the engine makes its own.
 fn engine(hwnd: HWND, video: &str, dxgi: Option<&IMFDXGIDeviceManager>) -> windows_core::Result<IMFMediaEngine> {
+    if winrust_common::windows_build() < 10240 { return Err(windows_core::Error::empty()); } // IMFMediaEngine is Windows 8+
     unsafe {
         let factory: IMFMediaEngineClassFactory = CoCreateInstance(&CLSID_MFMediaEngineClassFactory, None, CLSCTX_INPROC_SERVER)?;
         let mut attrs = None;
