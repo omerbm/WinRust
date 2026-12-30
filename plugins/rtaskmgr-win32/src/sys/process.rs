@@ -142,7 +142,7 @@ pub fn set_efficiency(pid: u32, on: bool) -> bool {
     let apply = |h| unsafe {
         // control = 0 при выключении: троттлинг снова решает Windows (control = 1, state = 0 запретил бы его)
         let t = Throttle { version: 1, control: on as u32 /*EXECUTION_SPEED*/, state: on as u32 };
-        let a = winrust_common::compat::set_process_information(h, 4 /*ProcessPowerThrottling*/, (&raw const t).cast(), std::mem::size_of::<Throttle>() as u32);
+        let a = winrust_common::compat::set_process_information(h as *mut std::ffi::c_void, 4 /*ProcessPowerThrottling*/, (&raw const t).cast(), std::mem::size_of::<Throttle>() as u32);
         let mut before = BEFORE.lock().unwrap();
         let found = before.iter().position(|b| b.0 == pid);
         let old = found.map(|i| before.swap_remove(i).1);
