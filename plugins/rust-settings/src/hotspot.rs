@@ -26,6 +26,7 @@ pub fn state() -> State {
 }
 
 fn manager() -> Option<NetworkOperatorTetheringManager> {
+    if winrust_common::windows_build() < 10240 { return None; } // WinRT networking operators are Windows 10+
     crate::com::hold_mta();
     let p = NetworkInformation::GetInternetConnectionProfile().ok()?;
     NetworkOperatorTetheringManager::CreateFromConnectionProfile(&p).ok()

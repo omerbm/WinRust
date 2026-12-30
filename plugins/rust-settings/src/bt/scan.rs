@@ -123,6 +123,11 @@ fn end(s: &mut State) {
 
 /// Looks for devices in range until Windows has asked them all, 30 seconds at most.
 pub(super) fn scan(done: fn()) {
+    if winrust_common::windows_build() < 10240 {
+        with(|s| s.search = Search::Ended);
+        done();
+        return;
+    } // WinRT device watchers are Windows 10+
     let Some(search) = with(|s| {
         s.search = Search::Running;
         CURRENT.fetch_add(1, Relaxed) + 1

@@ -45,8 +45,8 @@ jobs:
           python -X utf8 scripts\patch-windows-core-win7.py
       - name: Build workspace plugins for x86_64-win7-windows-msvc
         run: cargo +nightly build --release --locked -p rs-du -p wiztree -p photoview -p reshell -p rust-shortcuts -p wintools -p rtaskmgr-win32 -p rs-shell --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
-      - name: Build topbar, rust-explorer, rs-wallpaper (WinRT delay-loaded; guarded entry points)
-        run: cargo +nightly build --release --locked -p topbar -p rust-explorer -p rs-wallpaper --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
+      - name: Build topbar, rust-explorer, rs-wallpaper, rust-settings (WinRT delay-loaded; guarded entry points)
+        run: cargo +nightly build --release --locked -p topbar -p rust-explorer -p rs-wallpaper -p rust-settings --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
         env:
           RUSTFLAGS: -C link-arg=/DELAYLOAD:combase.dll -C link-arg=/DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll -C link-arg=/DELAYLOAD:api-ms-win-core-winrt-error-l1-1-0.dll -C link-arg=delayimp.lib
       - name: Build rust-search (own project, panic unwind)
@@ -85,6 +85,7 @@ jobs:
             'topbar'         = "$rel\topbar.exe"
             'rs-shell'       = "$rel\rs-shell.exe"
             'rs-wallpaper'   = "$rel\rs-wallpaper.exe"
+            'rust-settings'  = "$rel\rust-settings.exe"
             'rs'             = "plugins\rust-search\target\x86_64-win7-windows-msvc\release\rs.exe"
             'rs-launcher'    = "plugins\rust-search\target\x86_64-win7-windows-msvc\release\rs-launcher.exe"
           }
@@ -176,6 +177,7 @@ jobs:
             @('reshell', "$rel\reshell.exe"), @('rust-shortcuts', "$rel\rust-shortcuts.exe"),
             @('wintools', "$rel\wintools.exe"), @('rtaskmgr', "$rel\rtaskmgr-win32.exe"),
             @('rust-explorer', "$rel\rust-explorer.exe"), @('rs-wallpaper', "$rel\rs-wallpaper.exe"),
+            @('rust-settings', "$rel\rust-settings.exe"),
             @('rs-launcher', "$rsRel\rs-launcher.exe"))) {
             if (Test-Path $pair[1]) { if (!(Loop-Probe $pair[0] (Resolve-Path $pair[1]).Path)) { $fail = $true } }
           }
@@ -196,6 +198,7 @@ jobs:
             target/x86_64-win7-windows-msvc/release/topbar.exe
             target/x86_64-win7-windows-msvc/release/rs-shell.exe
             target/x86_64-win7-windows-msvc/release/rs-wallpaper.exe
+            target/x86_64-win7-windows-msvc/release/rust-settings.exe
             plugins/rust-search/target/x86_64-win7-windows-msvc/release/rs.exe
             plugins/rust-search/target/x86_64-win7-windows-msvc/release/rs-launcher.exe
             win7-report/**

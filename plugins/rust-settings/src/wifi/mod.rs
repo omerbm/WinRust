@@ -220,6 +220,7 @@ pub fn radio() -> Option<(bool, bool)> {
 
 /// Turns the Wi-Fi radio on or off, in a thread (the WinRT call waits). The window sees the change on its next refresh.
 pub fn set_radio(on: bool) {
+    if winrust_common::windows_build() < 10240 { return; } // Windows.Devices.Radios is Windows 10+
     std::thread::spawn(move || {
         use windows::Devices::Radios::{Radio, RadioKind, RadioState};
         let state = if on { RadioState::On } else { RadioState::Off };

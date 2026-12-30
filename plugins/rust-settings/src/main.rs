@@ -93,7 +93,7 @@ use windows_sys::Win32::{
         Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
         SystemInformation::*,
     },
-    UI::{HiDpi::{GetDpiForSystem, GetDpiForWindow}, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+    UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
 
@@ -180,7 +180,7 @@ fn main() {
         input.GdiplusVersion = 1;
         windows_sys::Win32::Graphics::GdiPlus::GdiplusStartup(&mut token, &input, null_mut()); // for the smooth rounded shapes
         let _ = winrust_common::dpi::per_monitor_aware_v2();
-        let dpi = GetDpiForSystem() as i32;
+        let dpi = winrust_common::compat::dpi_for_system() as i32;
         // the overview takes some labels from Display and Sound; the other pages are read after the first paint
         let (pg, lay) = (pages_for(|i| start.is_none() && i < 2), display::layout()); // read before the borrow: COM calls inside can run the window procedure
         APP.with_borrow_mut(|a| (a.pages, a.page, a.dpi, a.layout) = (pg, start.unwrap_or(0), dpi, lay));
@@ -200,7 +200,7 @@ fn main() {
         // Restore the large window while hidden so Mini can expand to the remembered bounds.
         SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
         // GetDpiForSystem reads the primary monitor: if the window opened on another monitor with its own scale, follow it at once
-        let win_dpi = GetDpiForWindow(hwnd) as i32;
+        let win_dpi = winrust_common::compat::dpi_for_window(hwnd) as i32;
         if win_dpi > 0 && win_dpi != dpi {
             APP.with_borrow_mut(|a| a.dpi = win_dpi);
             refresh_fonts();

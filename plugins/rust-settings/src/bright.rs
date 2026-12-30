@@ -32,7 +32,7 @@ pub fn probe_light_sensor(done: impl FnOnce() + Send + 'static) {
             SENSOR.store(0, Ordering::Release);
             return;
         }
-        let present = windows::Devices::Sensors::LightSensor::GetDefault().is_ok();
+        let present = winrust_common::windows_build() >= 10240 && windows::Devices::Sensors::LightSensor::GetDefault().is_ok(); // the sensor API is Windows 10+
         SENSOR.store(if present { 2 } else { 1 }, Ordering::Release);
         done();
     });

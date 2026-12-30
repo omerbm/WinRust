@@ -44,13 +44,13 @@ unsafe fn calc_size(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
         let top = r.top;
         let res = DefWindowProcW(hwnd, WM_NCCALCSIZE, wp, lp);
         // a maximized window hangs over the screen's edges by its border, measured at the window's DPI
-        let dpi = match windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) {
+        let dpi = match winrust_common::compat::dpi_for_window(hwnd) {
             0 => 96,
             d => d,
         };
         r.top = top + if IsZoomed(hwnd) != 0 {
-            windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi)
-                + windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi)
+            winrust_common::compat::system_metrics_for_dpi(SM_CYSIZEFRAME, dpi)
+                + winrust_common::compat::system_metrics_for_dpi(SM_CXPADDEDBORDER, dpi)
         } else {
             0
         };

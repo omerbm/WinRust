@@ -71,6 +71,7 @@ fn with<T>(f: impl FnOnce(&mut State) -> T) -> Option<T> {
 }
 
 fn radios() -> Vec<Radio> {
+    if winrust_common::windows_build() < 10240 { return Vec::new(); } // Windows.Devices.Radios is Windows 10+
     let _ = Radio::RequestAccessAsync().and_then(|a| a.join());
     Radio::GetRadiosAsync().and_then(|a| a.join()).map(|v| v.into_iter().collect()).unwrap_or_default()
 }
@@ -140,6 +141,7 @@ fn is_bluetooth(r: &Radio) -> bool {
 
 /// Asks the device itself: slow, only for what the lists do not say.
 fn open(id: &str) -> windows::core::Result<BluetoothDevice> {
+    if winrust_common::windows_build() < 10240 { return Err(windows::core::Error::empty()); } // WinRT Bluetooth is Windows 10+
     BluetoothDevice::FromIdAsync(&HSTRING::from(id))?.join()
 }
 
