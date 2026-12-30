@@ -106,6 +106,26 @@ pub fn dpi_for_monitor(hmon: HMONITOR) -> u32 {
     system_dpi(std::ptr::null_mut())
 }
 
+type AdjustRectForDpiFn = unsafe extern "system" fn(*mut windows_sys::Win32::Foundation::RECT, u32, i32, u32, u32) -> i32;
+type SystemMetricsForDpiFn = unsafe extern "system" fn(i32, u32) -> i32;
+
+/// `AdjustWindowRectExForDpi` (Windows 10 1607+) when present, else `AdjustWindowRectEx` (the dpi
+/// argument is ignored there, like every other metric on a system-aware process).
+pub fn adjust_window_rect_ex_for_dpi(rect: *mut windows_sys::Win32::Foundation::RECT, style: u32, has_menu: bool, ex_style: u32, dpi: u32) -> i32 {
+    if let Some(f) = proc(user32(), b"AdjustWindowRectExForDpi\0") {
+        return unsafe { std::mem::transmute::<usize, AdjustRectForDpiFn>(f)(rect, style, has_menu as i32, ex_style, dpi) };
+    }
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::AdjustWindowRectEx(rect, style, has_menu as i32, ex_style) }
+}
+
+/// `GetSystemMetricsForDpi` (Windows 10 1607+) when present, else `GetSystemMetrics`.
+pub fn system_metrics_for_dpi(index: i32, dpi: u32) -> i32 {
+    if let Some(f) = proc(user32(), b"GetSystemMetricsForDpi\0") {
+        return unsafe { std::mem::transmute::<usize, SystemMetricsForDpiFn>(f)(index, dpi) };
+    }
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics(index) }
+}
+
 /// `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` (Windows 10 1703+) when present.
 pub fn set_process_per_monitor_v2() -> bool {
     proc(user32(), b"SetProcessDpiAwarenessContext\0")
