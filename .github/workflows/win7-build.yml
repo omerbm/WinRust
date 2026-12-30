@@ -38,6 +38,11 @@ jobs:
         run: |
           rustup toolchain install nightly --profile minimal --component rust-src
           rustup default nightly
+      - name: Fetch sources and relink classic COM to ole32.dll (combase.dll is Windows 8+)
+        run: |
+          cargo fetch --locked
+          cargo fetch --locked --manifest-path plugins/rust-search/Cargo.toml
+          python -X utf8 scripts\patch-windows-core-win7.py
       - name: Build workspace plugins for x86_64-win7-windows-msvc
         run: cargo +nightly build --release --locked -p rs-du -p wiztree -p photoview -p reshell -p rust-shortcuts --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
       - name: Build rust-search (own project, panic unwind)
