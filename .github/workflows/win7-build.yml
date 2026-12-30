@@ -44,7 +44,7 @@ jobs:
           cargo fetch --locked --manifest-path plugins/rust-search/Cargo.toml
           python -X utf8 scripts\patch-windows-core-win7.py
       - name: Build workspace plugins for x86_64-win7-windows-msvc
-        run: cargo +nightly build --release --locked -p rs-du -p wiztree -p photoview -p reshell -p rust-shortcuts -p wintools -p rtaskmgr-win32 -p rust-explorer --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
+        run: cargo +nightly build --release --locked -p rs-du -p wiztree -p photoview -p reshell -p rust-shortcuts -p wintools -p rtaskmgr-win32 -p rust-explorer -p rs-shell -p rs-wallpaper --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
       - name: Build topbar (combase delay-loaded; WinRT features self-disable below Windows 10)
         run: cargo +nightly build --release --locked -p topbar --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
         env:
@@ -83,6 +83,8 @@ jobs:
             'rtaskmgr'       = "$rel\rtaskmgr-win32.exe"
             'rust-explorer'  = "$rel\rust-explorer.exe"
             'topbar'         = "$rel\topbar.exe"
+            'rs-shell'       = "$rel\rs-shell.exe"
+            'rs-wallpaper'   = "$rel\rs-wallpaper.exe"
             'rs'             = "plugins\rust-search\target\x86_64-win7-windows-msvc\release\rs.exe"
             'rs-launcher'    = "plugins\rust-search\target\x86_64-win7-windows-msvc\release\rs-launcher.exe"
           }
@@ -138,7 +140,8 @@ jobs:
             exit 1
           }
           Write-Host "import audit clean for $($exes.Count) exes"
-      # no topbar probe: it hides the taskbar; the import audit above is its CI check
+      # no topbar/rs-shell probe: topbar hides the taskbar and rs-shell is a shell launcher;
+      # the import audit above is their CI check
       - name: Smoke probes (usage exits + start-and-kill for the window programs)
         if: always()
         run: |
@@ -172,7 +175,7 @@ jobs:
             @('wiztree', "$rel\wiztree.exe"), @('photoview', "$rel\photoview.exe"),
             @('reshell', "$rel\reshell.exe"), @('rust-shortcuts', "$rel\rust-shortcuts.exe"),
             @('wintools', "$rel\wintools.exe"), @('rtaskmgr', "$rel\rtaskmgr-win32.exe"),
-            @('rust-explorer', "$rel\rust-explorer.exe"),
+            @('rust-explorer', "$rel\rust-explorer.exe"), @('rs-wallpaper', "$rel\rs-wallpaper.exe"),
             @('rs-launcher', "$rsRel\rs-launcher.exe"))) {
             if (Test-Path $pair[1]) { if (!(Loop-Probe $pair[0] (Resolve-Path $pair[1]).Path)) { $fail = $true } }
           }
@@ -191,6 +194,8 @@ jobs:
             target/x86_64-win7-windows-msvc/release/rtaskmgr-win32.exe
             target/x86_64-win7-windows-msvc/release/rust-explorer.exe
             target/x86_64-win7-windows-msvc/release/topbar.exe
+            target/x86_64-win7-windows-msvc/release/rs-shell.exe
+            target/x86_64-win7-windows-msvc/release/rs-wallpaper.exe
             plugins/rust-search/target/x86_64-win7-windows-msvc/release/rs.exe
             plugins/rust-search/target/x86_64-win7-windows-msvc/release/rs-launcher.exe
             win7-report/**
