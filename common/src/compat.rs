@@ -129,13 +129,16 @@ fn ft_i64(ft: &FILETIME) -> i64 {
     (((ft.dwHighDateTime as u64) << 32) | ft.dwLowDateTime as u64) as i64
 }
 
-/// `GetFileInformationByHandleEx` (Windows 8+) resolved at run time. Where it is missing (Windows 7)
+/// `GetFileInformationByHandleEx` resolved at run time. The function itself is Windows Vista+, but
+/// some classes are not (`FileIdInfo` is Windows 8+): where the call fails or the function is missing,
 /// the two classes this crate asks for by handle are filled from `GetFileInformationByHandle` (Vista+):
 /// `FileBasicInfo` gets the write time as its change time, `FileIdInfo` the volume serial and the file
 /// index as the identifier. Other classes fail with `ERROR_NOT_SUPPORTED` in the last error.
 pub fn get_file_information_by_handle_ex(handle: HANDLE, info_class: FILE_INFO_BY_HANDLE_CLASS, buffer: *mut c_void, len: u32) -> bool {
     if let Some(f) = proc(kernel32(), b"GetFileInformationByHandleEx\0") {
-        return unsafe { std::mem::transmute::<usize, FileInfoExFn>(f)(handle, info_class, buffer, len) != 0 };
+        if unsafe { std::mem::transmute::<usize, FileInfoExFn>(f)(handle, info_class, buffer, len) } != 0 {
+            return true;
+        }
     }
     let mut bi: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
     let basic = |bi: &BY_HANDLE_FILE_INFORMATION, buffer: *mut c_void| unsafe {

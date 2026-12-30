@@ -51,10 +51,13 @@ jobs:
         if: always()
         run: |
           $forbiddenDll = @('combase\.dll')
+          # GetFileInformationByHandleEx and SetFileInformationByHandle are NOT here: both are
+          # Windows Vista+ functions present in stock Windows 7 kernel32 (only some information
+          # classes are Windows 8+), and std's fs module imports them itself.
           $forbiddenFn = @(
             'GetDpiForWindow', 'SetProcessDpiAwarenessContext', 'SetThreadDpiAwarenessContext',
             'GetDpiForMonitor', 'AdjustWindowRectExForDpi', 'GetSystemMetricsForDpi',
-            'SystemParametersInfoForDpi', 'GetFileInformationByHandleEx', 'SetFileInformationByHandle',
+            'SystemParametersInfoForDpi',
             'GetProcessInformation', 'SetProcessInformation', 'GetThreadInformation', 'SetThreadInformation',
             'RoInitialize', 'RoGetActivationFactory', 'RoActivateInstance', 'WindowsCreateString',
             'WindowsGetStringRawBuffer', 'CreateFile2', 'GetSystemTimePreciseAsFileTime',
@@ -75,9 +78,10 @@ jobs:
         if: always()
         run: |
           if (!(Test-Path .\target\x86_64-win7-windows-msvc\release\rs-du.exe)) { Write-Error "rs-du.exe missing (build failed)"; exit 1 }
-          $out = & .\target\x86_64-win7-windows-msvc\release\rs-du.exe C: D: 2>&1
-          Write-Host $out
-          if ($LASTEXITCODE -ne 2) { Write-Error "expected usage exit 2, got $LASTEXITCODE"; exit 1 }
+          $exe = (Resolve-Path .\target\x86_64-win7-windows-msvc\release\rs-du.exe).Path
+          $p = Start-Process -FilePath $exe -ArgumentList 'C:', 'D:' -Wait -PassThru -NoNewWindow -RedirectStandardError win7-report\rs-du-stderr.txt -RedirectStandardOutput win7-report\rs-du-stdout.txt
+          Get-Content win7-report\rs-du-stderr.txt
+          if ($p.ExitCode -ne 2) { Write-Error "expected usage exit 2, got $($p.ExitCode)"; exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
