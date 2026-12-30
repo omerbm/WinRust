@@ -86,7 +86,7 @@ fn run_elevated(exe: &str, params: &str) -> ElevatedOutcome {
     use windows_sys::Win32::{
         Foundation::{ERROR_CANCELLED, GetLastError, WAIT_OBJECT_0},
         System::{
-            Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize},
+            Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE},
             Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
         },
         UI::{
@@ -94,6 +94,7 @@ fn run_elevated(exe: &str, params: &str) -> ElevatedOutcome {
             WindowsAndMessaging::SW_HIDE,
         },
     };
+    use crate::compat::ole32::{CoInitializeEx, CoUninitialize};
     let verb = wide("runas");
     let file = wide(exe);
     let params_w = (!params.is_empty()).then(|| wide(params));

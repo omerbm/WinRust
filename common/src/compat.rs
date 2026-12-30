@@ -1,0 +1,251 @@
+//! Run-time compatibility shims for entry points a Windows 7 binary cannot import statically.
+//!
+//! A static import of a post-Windows 7 function (or of combase.dll, which does not exist there) makes
+//! the loader refuse the whole process before `main`, even where the call was optional. These look the
+//! function up at run time, like `power_mode` does for the power-overlay calls, and fall back to the
+//! Windows 7 equivalent. The `ole32` items are linked to ole32.dll explicitly: since windows-sys 0.61 a
+//! few COM functions link to combase.dll (Windows 8+) instead, which breaks Windows 7 (windows-rs#3808).
+use std::{ffi::c_void, sync::OnceLock};
+use windows_sys::{
+    Win32::{
+        Foundation::{FILETIME, HANDLE, HMODULE, HWND, ERROR_NOT_SUPPORTED, SetLastError},
+        Graphics::Gdi::{GetDC, GetDeviceCaps, HMONITOR, LOGPIXELSX, ReleaseDC},
+        Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FILE_ID_INFO, FILE_INFORMATION_CLASS, FileBasicInfo, FileIdInfo, GetFileInformationByHandle},
+        System::{
+            LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW},
+            Threading::PROCESS_INFORMATION_CLASS,
+        },
+        UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI},
+    },
+    core::GUID,
+};
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+
+fn module(dll: &str, cache: &OnceLock<usize>) -> HMODULE {
+    // stays loaded for the process lifetime so repeated lookups do not leak module refcounts
+    *cache.get_or_init(|| unsafe { LoadLibraryExW(wide(dll).as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) as usize }) as HMODULE
+}
+
+fn user32() -> HMODULE {
+    static M: OnceLock<usize> = OnceLock::new();
+    module("user32.dll", &M)
+}
+
+fn kernel32() -> HMODULE {
+    static M: OnceLock<usize> = OnceLock::new();
+    module("kernel32.dll", &M)
+}
+
+fn shcore() -> HMODULE {
+    static M: OnceLock<usize> = OnceLock::new();
+    module("shcore.dll", &M)
+}
+
+fn proc(m: HMODULE, name: &[u8]) -> Option<usize> {
+    if m.is_null() {
+        return None;
+    }
+    unsafe { GetProcAddress(m, name.as_ptr()).map(|f| f as usize) }
+}
+
+type DpiForWindowFn = unsafe extern "system" fn(HWND) -> u32;
+type DpiForMonitorFn = unsafe extern "system" fn(HMONITOR, u32, *mut u32, *mut u32) -> i32;
+type SetProcessAwarenessFn = unsafe extern "system" fn(windows_sys::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT) -> i32;
+type SetThreadAwarenessFn = unsafe extern "system" fn(windows_sys::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT) -> windows_sys::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT;
+
+/// The display's own device-capability DPI (`LOGPIXELSX` of its DC), as every program sees it before
+/// per-monitor awareness existed. 96 when even that fails.
+fn system_dpi(hwnd: HWND) -> u32 {
+    unsafe {
+        let dc = GetDC(hwnd);
+        if dc.is_null() {
+            return 96;
+        }
+        let dpi = GetDeviceCaps(dc, LOGPIXELSX);
+        ReleaseDC(hwnd, dc);
+        if dpi > 0 { dpi as u32 } else { 96 }
+    }
+}
+
+/// Effective DPI of a window: `GetDpiForWindow` (Windows 10 1607+) when the OS or the loaded user32 has
+/// it, else the window's display DC. Safe to call on any Windows.
+pub fn dpi_for_window(hwnd: HWND) -> u32 {
+    if let Some(f) = proc(user32(), b"GetDpiForWindow\0") {
+        let dpi = unsafe { std::mem::transmute::<usize, DpiForWindowFn>(f)(hwnd) };
+        if dpi >= 48 {
+            return dpi;
+        }
+    }
+    system_dpi(hwnd)
+}
+
+/// Effective DPI of a monitor: `GetDpiForMonitor` (Windows 8.1+, shcore.dll) when present, else the
+/// system display DC (a system-aware process sees one DPI on every monitor anyway).
+pub fn dpi_for_monitor(hmon: HMONITOR) -> u32 {
+    if let Some(f) = proc(shcore(), b"GetDpiForMonitor\0") {
+        let (mut x, mut y) = (0u32, 0u32);
+        if unsafe { std::mem::transmute::<usize, DpiForMonitorFn>(f)(hmon, MDT_EFFECTIVE_DPI, &mut x, &mut y) } == 0 && x >= 48 {
+            return x;
+        }
+    }
+    system_dpi(std::ptr::null_mut())
+}
+
+/// `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` (Windows 10 1703+) when present.
+pub fn set_process_per_monitor_v2() -> bool {
+    proc(user32(), b"SetProcessDpiAwarenessContext\0")
+        .is_some_and(|f| unsafe { std::mem::transmute::<usize, SetProcessAwarenessFn>(f)(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) } != 0)
+}
+
+/// Returned by `thread_dpi_v2_enter` where the call does not exist (before Windows 10): restoring it is a no-op.
+pub const NO_THREAD_CONTEXT: usize = usize::MAX;
+
+/// Switches this thread to per-monitor-aware V2 and returns the previous context for `thread_dpi_restore`.
+pub fn thread_dpi_v2_enter() -> usize {
+    match proc(user32(), b"SetThreadDpiAwarenessContext\0") {
+        Some(f) => unsafe { std::mem::transmute::<usize, SetThreadAwarenessFn>(f)(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) as usize },
+        None => NO_THREAD_CONTEXT,
+    }
+}
+
+/// Puts back the context `thread_dpi_v2_enter` returned (no-op where there was none).
+pub fn thread_dpi_restore(prev: usize) {
+    if prev == NO_THREAD_CONTEXT {
+        return;
+    }
+    if let Some(f) = proc(user32(), b"SetThreadDpiAwarenessContext\0") {
+        unsafe { std::mem::transmute::<usize, SetThreadAwarenessFn>(f)(prev as windows_sys::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT) };
+    }
+}
+
+type FileInfoExFn = unsafe extern "system" fn(HANDLE, FILE_INFORMATION_CLASS, *mut c_void, u32) -> i32;
+type ProcessInfoFn = unsafe extern "system" fn(HANDLE, PROCESS_INFORMATION_CLASS, *mut c_void, u32) -> i32;
+
+fn ft_i64(ft: &FILETIME) -> i64 {
+    (((ft.dwHighDateTime as u64) << 32) | ft.dwLowDateTime as u64) as i64
+}
+
+/// `GetFileInformationByHandleEx` (Windows 8+) resolved at run time. Where it is missing (Windows 7)
+/// the two classes this crate asks for by handle are filled from `GetFileInformationByHandle` (Vista+):
+/// `FileBasicInfo` gets the write time as its change time, `FileIdInfo` the volume serial and the file
+/// index as the identifier. Other classes fail with `ERROR_NOT_SUPPORTED` in the last error.
+pub fn get_file_information_by_handle_ex(handle: HANDLE, info_class: FILE_INFORMATION_CLASS, buffer: *mut c_void, len: u32) -> bool {
+    if let Some(f) = proc(kernel32(), b"GetFileInformationByHandleEx\0") {
+        return unsafe { std::mem::transmute::<usize, FileInfoExFn>(f)(handle, info_class, buffer, len) != 0 };
+    }
+    let mut bi: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    let basic = |bi: &BY_HANDLE_FILE_INFORMATION, buffer: *mut c_void| unsafe {
+        let out = &mut *buffer.cast::<FILE_BASIC_INFO>();
+        out.CreationTime = ft_i64(&bi.ftCreationTime);
+        out.LastAccessTime = ft_i64(&bi.ftLastAccessTime);
+        out.LastWriteTime = ft_i64(&bi.ftLastWriteTime);
+        out.ChangeTime = out.LastWriteTime; // BY_HANDLE_FILE_INFORMATION has no change time of its own
+        out.FileAttributes = bi.dwFileAttributes;
+    };
+    let identified = |bi: &BY_HANDLE_FILE_INFORMATION, buffer: *mut c_void| unsafe {
+        let out = &mut *buffer.cast::<FILE_ID_INFO>();
+        *out = std::mem::zeroed();
+        out.VolumeSerialNumber = bi.dwVolumeSerialNumber;
+        out.FileId.Identifier[..4].copy_from_slice(&bi.nFileIndexLow.to_le_bytes());
+        out.FileId.Identifier[4..8].copy_from_slice(&bi.nFileIndexHigh.to_le_bytes());
+    };
+    let fill = match info_class {
+        x if x == FileBasicInfo => Some(&basic as &dyn Fn(&BY_HANDLE_FILE_INFORMATION, *mut c_void)),
+        x if x == FileIdInfo => Some(&identified as &dyn Fn(&BY_HANDLE_FILE_INFORMATION, *mut c_void)),
+        _ => None,
+    };
+    if let Some(fill) = fill {
+        if unsafe { GetFileInformationByHandle(handle, &mut bi) } != 0 {
+            fill(&bi, buffer);
+            return true;
+        }
+    } else {
+        let _ = len;
+    }
+    unsafe { SetLastError(ERROR_NOT_SUPPORTED) };
+    false
+}
+
+/// `GetProcessInformation` (Windows 10+) resolved at run time; missing means the class is unsupported,
+/// which the caller already treats like Windows refusing the query (`ERROR_NOT_SUPPORTED` left behind).
+pub fn get_process_information(handle: HANDLE, info_class: PROCESS_INFORMATION_CLASS, buffer: *mut c_void, size: u32) -> bool {
+    match proc(kernel32(), b"GetProcessInformation\0") {
+        Some(f) => unsafe { std::mem::transmute::<usize, ProcessInfoFn>(f)(handle, info_class, buffer, size) != 0 },
+        None => {
+            unsafe { SetLastError(ERROR_NOT_SUPPORTED) };
+            false
+        }
+    }
+}
+
+/// `SetProcessInformation` (Windows 10+) resolved at run time; see `get_process_information`.
+pub fn set_process_information(handle: HANDLE, info_class: PROCESS_INFORMATION_CLASS, buffer: *mut c_void, size: u32) -> bool {
+    match proc(kernel32(), b"SetProcessInformation\0") {
+        Some(f) => unsafe { std::mem::transmute::<usize, ProcessInfoFn>(f)(handle, info_class, buffer, size) != 0 },
+        None => {
+            unsafe { SetLastError(ERROR_NOT_SUPPORTED) };
+            false
+        }
+    }
+}
+
+/// COM entry points linked to ole32.dll explicitly. windows-sys 0.61 links a few of them to
+/// combase.dll (Windows 8+), so through windows-sys they make a Windows 7 binary unloadable.
+pub mod ole32 {
+    use windows_sys::core::GUID;
+    windows_link::link!("ole32.dll" "system"
+        fn CoInitializeEx(pv_reserved: *const core::ffi::c_void, dw_co_init: u32) -> i32;
+        fn CoUninitialize();
+        fn CoCreateInstance(rclsid: *const GUID, punk_outer: *const core::ffi::c_void, dw_cls_context: u32, riid: *const GUID, ppv: *mut *mut core::ffi::c_void) -> i32;
+        fn CoTaskMemFree(pv: *const core::ffi::c_void);
+    );
+}
+
+/// GUID equality through the fields, for the tests (GUID has no derived PartialEq in windows-sys).
+fn same_guid(a: &GUID, b: &GUID) -> bool {
+    (a.data1, a.data2, a.data3, a.data4) == (b.data1, b.data2, b.data3, b.data4)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filetimes_convert_to_the_i64_the_basic_info_holds() {
+        let ft = FILETIME { dwLowDateTime: 0xAAAA_AAAA, dwHighDateTime: 0x1111_2222 };
+        assert_eq!(ft_i64(&ft), 0x1111_2222AAAA_AAAA_u64 as i64);
+        assert_eq!(ft_i64(&FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }), 0);
+    }
+
+    #[test]
+    fn dpi_lookups_answer_on_this_windows() {
+        assert!(dpi_for_window(std::ptr::null_mut()) >= 48);
+        assert!(dpi_for_monitor(std::ptr::null_mut()) >= 48);
+        let prev = thread_dpi_v2_enter();
+        thread_dpi_restore(prev);
+        thread_dpi_restore(NO_THREAD_CONTEXT);
+    }
+
+    #[test]
+    fn missing_process_information_is_a_refusal_not_a_crash() {
+        let mut buf = [0u8; 16];
+        assert!(!get_process_information(std::ptr::null_mut(), 0, buf.as_mut_ptr().cast(), buf.len() as u32));
+        assert!(!set_process_information(std::ptr::null_mut(), 0, buf.as_mut_ptr().cast(), buf.len() as u32));
+    }
+
+    #[test]
+    fn unsupported_file_info_class_reports_not_supported() {
+        let mut buf = [0u8; 16];
+        assert!(!get_file_information_by_handle_ex(std::ptr::null_mut(), -1, buf.as_mut_ptr().cast(), buf.len() as u32));
+    }
+
+    #[test]
+    fn ole32_guids_round_trip() {
+        let g = GUID::from_u128(0x89bcb740_6119_101a_bcb7_00dd010655af);
+        assert!(same_guid(&g, &g));
+        assert!(!same_guid(&g, &GUID::from_u128(1)));
+    }
+}

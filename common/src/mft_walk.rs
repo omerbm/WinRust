@@ -74,8 +74,8 @@ fn read_entries(jobs: &Jobs, h: HANDLE, buf: &mut [u64], dir: u32, path: &[u16],
     let buf_ptr = buf.as_mut_ptr() as *mut u8;
     loop {
         if jobs.stop.load(Ordering::Relaxed) { return Err(ReadError::Stopped); }
-        let ok = unsafe { GetFileInformationByHandleEx(h, FileIdBothDirectoryInfo, buf_ptr as _, buf_len as u32) };
-        if ok == 0 {
+        let ok = crate::compat::get_file_information_by_handle_ex(h, FileIdBothDirectoryInfo, buf_ptr as _, buf_len as u32);
+        if !ok {
             let err = unsafe { GetLastError() };
             if err == ERROR_NO_MORE_FILES { return Ok(()); }
             if dir == ROOT { return Err(ReadError::Os(err)); }

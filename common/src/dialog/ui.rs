@@ -9,7 +9,6 @@ use windows_sys::Win32::{
     Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*, GdiPlus::*},
     System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId},
     UI::{
-        HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetThreadDpiAwarenessContext},
         Input::KeyboardAndMouse::{GetFocus, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent},
         WindowsAndMessaging::*,
     },
@@ -179,7 +178,7 @@ pub fn ask_with_theme(owner: HWND, spec: &DialogSpec, theme: Option<DialogTheme>
         let (mut tok, mut inp): (usize, GdiplusStartupInput) = (0, zeroed());
         inp.GdiplusVersion = 1;
         let gdip = GdiplusStartup(&mut tok, &inp, null_mut()) == 0;
-        let ctx = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let ctx = crate::dpi::thread_dpi_v2_enter();
         let owner_valid = !owner.is_null() && IsWindow(owner) != 0;
         let same_thread = owner_valid && GetWindowThreadProcessId(owner, null_mut()) == GetCurrentThreadId();
         let live_owner = if owner_valid { owner } else { null_mut() };
@@ -194,7 +193,7 @@ pub fn ask_with_theme(owner: HWND, spec: &DialogSpec, theme: Option<DialogTheme>
         let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..zeroed() };
         let mut work = RECT { left: 0, top: 0, right: 1280, bottom: 720 };
         if GetMonitorInfoW(mon, &mut mi) != 0 { work = mi.rcWork; }
-        let dpi = if owner_valid { (GetDpiForWindow(live_owner) as i32).max(96) } else { 96 };
+        let dpi = if owner_valid { (crate::dpi::dpi_for_window(live_owner) as i32).max(96) } else { 96 };
         let colors = theme.map_or_else(current_colors, colors_from_theme);
         let mut st = State { spec, colors, dpi, work, owner: live_owner, themed: theme.is_some(), lo: None, backdrop: None, hover: 0, prev_btn: None };
         let style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
@@ -202,7 +201,7 @@ pub fn ask_with_theme(owner: HWND, spec: &DialogSpec, theme: Option<DialogTheme>
         let tpl = [style, ex, 0, 0, 0, 0];
         let id = DialogBoxIndirectParamW(GetModuleHandleW(null()), tpl.as_ptr().cast(), modal_owner, Some(dlg_proc), (&raw mut st) as isize) as i32;
         if let Some(b) = st.backdrop.take() { free_backdrop(b); }
-        SetThreadDpiAwarenessContext(ctx);
+        crate::dpi::thread_dpi_restore(ctx);
         if gdip { GdiplusShutdown(tok); }
         if id <= 0 { BTN_CANCEL } else { id }
     }

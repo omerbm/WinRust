@@ -12,7 +12,7 @@ use std::{
 use windows_sys::Win32::{
     Storage::FileSystem::{
         FILE_BASIC_INFO, FILE_FLAG_OPEN_NO_RECALL, FILE_ID_INFO, FILE_SHARE_DELETE, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx,
+        FILE_SHARE_WRITE, FileBasicInfo, FileIdInfo,
     },
     System::{
         IO::DeviceIoControl,
@@ -65,17 +65,12 @@ pub(super) fn probe(path: &str, max_size: u64, in_cloud: u32) -> Option<Probed> 
 
 fn read_stamp(handle: *mut core::ffi::c_void, last_write: u64, size: u64) -> Option<Stamp> {
     let mut id: FILE_ID_INFO = unsafe { zeroed() };
-    let ok = unsafe {
-        GetFileInformationByHandleEx(handle, FileIdInfo, (&raw mut id).cast(), size_of::<FILE_ID_INFO>() as u32)
-    };
-    if ok == 0 {
+    if !crate::compat::get_file_information_by_handle_ex(handle, FileIdInfo, (&raw mut id).cast(), size_of::<FILE_ID_INFO>() as u32) {
         return None;
     }
     let mut basic: FILE_BASIC_INFO = unsafe { zeroed() };
-    let ok = unsafe {
-        GetFileInformationByHandleEx(handle, FileBasicInfo, (&raw mut basic).cast(), size_of::<FILE_BASIC_INFO>() as u32)
-    };
-    if ok == 0 || basic.ChangeTime <= 0 || basic.LastWriteTime <= 0 || basic.LastWriteTime as u64 != last_write {
+    let ok = crate::compat::get_file_information_by_handle_ex(handle, FileBasicInfo, (&raw mut basic).cast(), size_of::<FILE_BASIC_INFO>() as u32);
+    if !ok || basic.ChangeTime <= 0 || basic.LastWriteTime <= 0 || basic.LastWriteTime as u64 != last_write {
         return None;
     }
     let usn = read_usn(handle);

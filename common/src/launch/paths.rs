@@ -83,14 +83,14 @@ pub fn syswow64_dir() -> Option<String> {
 }
 
 fn known_folder_opt(id: &windows_sys::core::GUID) -> Option<String> {
-    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::SHGetKnownFolderPath};
+    use windows_sys::Win32::UI::Shell::SHGetKnownFolderPath;
     let mut p: *mut u16 = std::ptr::null_mut();
     if unsafe { SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut p) } != 0 || p.is_null() {
         return None;
     }
     let n = unsafe { (0..).take_while(|&i| *p.add(i) != 0).count() };
     let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
-    unsafe { CoTaskMemFree(p as *mut _) };
+    unsafe { crate::compat::ole32::CoTaskMemFree(p as *const core::ffi::c_void) };
     Some(s)
 }
 

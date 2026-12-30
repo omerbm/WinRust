@@ -19,6 +19,7 @@ pub mod barmenu;
 pub mod brightness;
 pub mod bt;
 pub mod calm;
+pub mod compat;
 pub mod crash;
 pub mod desktop;
 pub mod deskicons;
@@ -308,35 +309,35 @@ mod tests {
     }
 
     fn known_folder_program_files() -> String {
-        use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath}};
+        use windows_sys::Win32::UI::Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath};
         let mut p: *mut u16 = std::ptr::null_mut();
         assert_eq!(unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramFiles, 0, std::ptr::null_mut(), &mut p) }, 0);
         assert!(!p.is_null());
         let n = unsafe { (0..).take_while(|&i| *p.add(i) != 0).count() };
         let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
-        unsafe { CoTaskMemFree(p as *mut _) };
+        unsafe { crate::compat::ole32::CoTaskMemFree(p as *const core::ffi::c_void) };
         s
     }
 
     fn known_folder_program_data() -> String {
-        use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_ProgramData, SHGetKnownFolderPath}};
+        use windows_sys::Win32::UI::Shell::{FOLDERID_ProgramData, SHGetKnownFolderPath};
         let mut p: *mut u16 = std::ptr::null_mut();
         assert_eq!(unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramData, 0, std::ptr::null_mut(), &mut p) }, 0);
         assert!(!p.is_null());
         let n = unsafe { (0..).take_while(|&i| *p.add(i) != 0).count() };
         let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
-        unsafe { CoTaskMemFree(p as *mut _) };
+        unsafe { crate::compat::ole32::CoTaskMemFree(p as *const core::ffi::c_void) };
         s
     }
 
     fn known_folder_windows() -> String {
-        use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_Windows, SHGetKnownFolderPath}};
+        use windows_sys::Win32::UI::Shell::{FOLDERID_Windows, SHGetKnownFolderPath};
         let mut p: *mut u16 = std::ptr::null_mut();
         assert_eq!(unsafe { SHGetKnownFolderPath(&FOLDERID_Windows, 0, std::ptr::null_mut(), &mut p) }, 0);
         assert!(!p.is_null());
         let n = unsafe { (0..).take_while(|&i| *p.add(i) != 0).count() };
         let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
-        unsafe { CoTaskMemFree(p as *mut _) };
+        unsafe { crate::compat::ole32::CoTaskMemFree(p as *const core::ffi::c_void) };
         s
     }
 

@@ -4,7 +4,7 @@ use std::mem::size_of;
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromPoint, MonitorFromRect},
-    UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
+    UI::WindowsAndMessaging::*,
 };
 
 /// `max` = it was maximized; the rectangle is the one it has when it is not.
@@ -56,7 +56,7 @@ pub fn restore(h: HWND, name: &str) -> SHOW_WINDOW_CMD {
             monitor = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
         }
         let Some(work) = work_of(monitor) else { return SW_SHOW };
-        let p = fit(s, (GetDpiForWindow(h) as i32).max(48), work, reachable);
+        let p = fit(s, (crate::dpi::dpi_for_window(h) as i32).max(48), work, reachable);
         let mut wp: WINDOWPLACEMENT = std::mem::zeroed();
         wp.length = size_of::<WINDOWPLACEMENT>() as u32;
         wp.showCmd = SW_HIDE as u32; // the caller shows it, once
@@ -74,7 +74,7 @@ pub fn save(h: HWND, name: &str) {
     if !framed || unsafe { GetWindowPlacement(h, &mut wp) } == 0 { return; }
     let max = wp.showCmd == SW_SHOWMAXIMIZED as u32 || wp.showCmd == SW_SHOWMINIMIZED as u32 && wp.flags & WPF_RESTORETOMAXIMIZED != 0;
     let r = wp.rcNormalPosition;
-    crate::reg::set_text(KEY, name, &format!("{} {} {} {} {} {}", if max { "max" } else { "normal" }, r.left, r.top, r.right - r.left, r.bottom - r.top, unsafe { GetDpiForWindow(h) }));
+    crate::reg::set_text(KEY, name, &format!("{} {} {} {} {} {}", if max { "max" } else { "normal" }, r.left, r.top, r.right - r.left, r.bottom - r.top, crate::dpi::dpi_for_window(h)));
 }
 
 #[cfg(test)]

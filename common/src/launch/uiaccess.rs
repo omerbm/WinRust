@@ -107,7 +107,8 @@ fn release(ptr: ComPtr) {
 }
 
 fn save_shortcut(exe: &Path, args: &str, path: &Path) -> bool {
-    use windows_sys::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
+    use crate::compat::ole32::{CoCreateInstance, CoInitializeEx, CoUninitialize};
+    use windows_sys::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
     use windows_sys::Win32::UI::Shell::ShellLink;
     let exe_w = wide_path(exe);
     let args_w = wide(args);
@@ -142,7 +143,8 @@ mod tests {
     use super::*;
 
     fn loaded_link(path: &Path) -> (String, String) {
-        use windows_sys::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoInitializeEx, CoUninitialize};
+        use crate::compat::ole32::{CoCreateInstance, CoInitializeEx, CoUninitialize};
+        use windows_sys::Win32::System::Com::CLSCTX_INPROC_SERVER;
         use windows_sys::Win32::UI::Shell::ShellLink;
         let text = |buf: &[u16]| {
             let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());

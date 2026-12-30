@@ -35,18 +35,18 @@ pub fn auto_on() -> bool {
 
 fn memory_priority(h: HANDLE) -> Option<MEMORY_PRIORITY> {
     let mut m = MEMORY_PRIORITY_INFORMATION { MemoryPriority: 0 };
-    (unsafe { GetProcessInformation(h, ProcessMemoryPriority, (&mut m as *mut MEMORY_PRIORITY_INFORMATION).cast(), size_of_val(&m) as u32) } != 0).then_some(m.MemoryPriority)
+    crate::compat::get_process_information(h, ProcessMemoryPriority, (&mut m as *mut MEMORY_PRIORITY_INFORMATION).cast(), size_of_val(&m) as u32).then_some(m.MemoryPriority)
 }
 
 fn set_memory_priority(h: HANDLE, p: MEMORY_PRIORITY) -> bool {
     let m = MEMORY_PRIORITY_INFORMATION { MemoryPriority: p };
-    unsafe { SetProcessInformation(h, ProcessMemoryPriority, (&m as *const MEMORY_PRIORITY_INFORMATION).cast(), size_of_val(&m) as u32) != 0 }
+    crate::compat::set_process_information(h, ProcessMemoryPriority, (&m as *const MEMORY_PRIORITY_INFORMATION).cast(), size_of_val(&m) as u32)
 }
 
 /// In efficiency mode by its own choice or the user's (browsers do this to background tabs).
 fn throttled(h: HANDLE) -> std::io::Result<bool> {
     let mut s = PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ControlMask: 0, StateMask: 0 };
-    let ok = unsafe { GetProcessInformation(h, ProcessPowerThrottling, (&mut s as *mut PROCESS_POWER_THROTTLING_STATE).cast(), size_of_val(&s) as u32) } != 0;
+    let ok = crate::compat::get_process_information(h, ProcessPowerThrottling, (&mut s as *mut PROCESS_POWER_THROTTLING_STATE).cast(), size_of_val(&s) as u32);
     if ok { Ok(s.StateMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED != 0) }
     else { Err(std::io::Error::last_os_error()) }
 }

@@ -14,12 +14,13 @@ use std::{
 use windows_sys::{
     Win32::{
         Globalization::{CP_ACP, GetACP, MultiByteToWideChar},
-        System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, STGM_SHARE_DENY_NONE},
+        System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, STGM_SHARE_DENY_NONE},
         System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SetErrorMode},
         UI::Shell::SHCreateStreamOnFileEx,
     },
     core::GUID,
 };
+use crate::compat::ole32::{CoCreateInstance, CoInitializeEx};
 
 mod worksheet;
 
