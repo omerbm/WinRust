@@ -48,7 +48,7 @@ jobs:
       - name: Build topbar, rust-explorer, rs-wallpaper (WinRT delay-loaded; guarded entry points)
         run: cargo +nightly build --release --locked -p topbar -p rust-explorer -p rs-wallpaper --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
         env:
-          RUSTFLAGS: -C link-arg=/DELAYLOAD:combase.dll -C link-arg=/DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll -C link-arg=/DELAYLOAD:api-ms-win-core-winrt-error-l1-1-0.dll
+          RUSTFLAGS: -C link-arg=/DELAYLOAD:combase.dll -C link-arg=/DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll -C link-arg=/DELAYLOAD:api-ms-win-core-winrt-error-l1-1-0.dll -C link-arg=delayimp.lib
       - name: Build rust-search (own project, panic unwind)
         working-directory: plugins/rust-search
         run: cargo +nightly build --release --locked --target x86_64-win7-windows-msvc "-Zbuild-std=std"
