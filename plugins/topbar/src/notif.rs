@@ -78,6 +78,7 @@ fn parse_toast(n: &UserNotification, id: u32, ct: i64, stats: &mut ReadStats) ->
 
 fn read(force_full: bool) -> (Option<Vec<Note>>, ReadStats) {
     let mut stats = ReadStats::default();
+    if winrust_common::windows_build() < 10240 { return (None, stats); } // UserNotificationListener is Windows 10+
     let l = match UserNotificationListener::Current() {
         Ok(l) => l,
         Err(e) => { stats.read_err_hr = Some(e.code().0 as u32); return (None, stats); }
@@ -165,7 +166,7 @@ fn run(f: Option<Box<dyn FnOnce(&UserNotificationListener) + Send>>, force: bool
     crate::shared::spawn(move || {
         let _busy = guard;
         let _com = crate::notif_activate::com_guard(windows::Win32::System::Com::COINIT_MULTITHREADED);
-        if let Some(f) = f && let Ok(l) = UserNotificationListener::Current() { f(&l); }
+        if let Some(f) = f && winrust_common::windows_build() >= 10240 && let Ok(l) = UserNotificationListener::Current() { f(&l); }
         let _ = refresh_list_inner(force, false);
         remember_list();
     });

@@ -7,6 +7,7 @@ use windows::Devices::Radios::{Radio, RadioAccessStatus, RadioState};
 /// `SetStateAsync` answers Ok(DeniedByUser) and leaves the radio alone when Windows' "let apps control device radios" privacy
 /// setting is off, so the status has to be read: a plain `is_ok()` would call that a switch (#933).
 pub fn switch<'a>(radios: impl IntoIterator<Item = &'a Radio>, state: RadioState) -> Option<bool> {
+    if crate::windows_build() < 10240 { return None; } // Windows.Devices.Radios is Windows 10+
     all_allowed(radios.into_iter().map(|r| r.SetStateAsync(state).and_then(|a| a.join())))
 }
 

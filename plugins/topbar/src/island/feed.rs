@@ -54,6 +54,7 @@ pub(super) fn poll_media() {
 /// Windows' media events: a new track, play / pause, or another player taking over are read and shown at once
 /// (the poll alone showed them up to a second and a half late). The handlers run on WinRT's threads.
 pub(super) fn watch_media() {
+    if winrust_common::windows_build() < 10240 { return; } // WinRT media transport is Windows 10+
     static WATCHING: AtomicBool = AtomicBool::new(false);
     if WATCHING.swap(true, Relaxed) {
         return;

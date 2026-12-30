@@ -44,7 +44,11 @@ jobs:
           cargo fetch --locked --manifest-path plugins/rust-search/Cargo.toml
           python -X utf8 scripts\patch-windows-core-win7.py
       - name: Build workspace plugins for x86_64-win7-windows-msvc
-        run: cargo +nightly build --release --locked -p rs-du -p wiztree -p photoview -p reshell -p rust-shortcuts -p wintools -p rtaskmgr-win32 -p rust-explorer -p topbar --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
+        run: cargo +nightly build --release --locked -p rs-du -p wiztree -p photoview -p reshell -p rust-shortcuts -p wintools -p rtaskmgr-win32 -p rust-explorer --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
+      - name: Build topbar (combase delay-loaded; WinRT features self-disable below Windows 10)
+        run: cargo +nightly build --release --locked -p topbar --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
+        env:
+          RUSTFLAGS: -C link-arg=/DELAYLOAD:combase.dll -C link-arg=/DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll
       - name: Build rust-search (own project, panic unwind)
         working-directory: plugins/rust-search
         run: cargo +nightly build --release --locked --target x86_64-win7-windows-msvc "-Zbuild-std=std"
@@ -90,8 +94,17 @@ jobs:
             & $dumpbin /headers $path > "win7-report\$name-headers.txt"
             $imports = Get-Content "win7-report\$name-imports.txt" -Raw
             if ($imports -notmatch 'Dump of file') { $bad += "${name}: imports dump is not a dumpbin listing"; continue }
-            foreach ($p in $forbiddenDll) { if ($imports -match $p) { $bad += "${name}: DLL $p" } }
-            foreach ($f in $forbiddenFn) { if ($imports -match [regex]::Escape($f)) { $bad += "${name}: FN $f" } }
+            # delay-loaded imports resolve at first call, not at load: the two WinRT DLLs may be
+            # delay-loaded (their callers guard on the Windows build), nothing else may.
+            $parts = $imports -split '(?i)delay load imports', 2
+            $regular = $parts[0]
+            $delay = if ($parts.Count -gt 1) { $parts[1] } else { '' }
+            foreach ($p in $forbiddenDll) { if ($regular -match $p) { $bad += "${name}: DLL $p" } }
+            foreach ($f in $forbiddenFn) { if ($regular -match [regex]::Escape($f)) { $bad += "${name}: FN $f" } }
+            $delayDlls = [regex]::Matches($delay, '(?m)^\s+([A-Za-z0-9_.-]+\.dll)\s*$') | ForEach-Object { $_.Groups[1].Value.ToLower() } | Sort-Object -Unique
+            foreach ($d in $delayDlls) {
+              if ($d -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll')) { $bad += "${name}: unexpected delay-loaded DLL $d" }
+            }
             $sub = (Get-Content "win7-report\$name-headers.txt" | Select-String 'subsystem version').Line
             Write-Host "${name}: $sub"
           }

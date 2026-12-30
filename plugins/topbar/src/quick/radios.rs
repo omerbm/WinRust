@@ -11,6 +11,7 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 static DENIED: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn radios() -> Vec<Radio> {
+    if winrust_common::windows_build() < 10240 { return Vec::new(); } // Windows.Devices.Radios is Windows 10+
     // the worker threads run WinRT calls: without COM on the thread they fail at once and no radio is ever found
     unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
     let _ = Radio::RequestAccessAsync().and_then(|a| a.join());

@@ -56,6 +56,7 @@ pub(crate) unsafe fn notice(bar: HWND) {
 }
 
 unsafe fn run(bar: HWND, w: i32, h: i32, bgra: &[u8]) -> Done {
+    if winrust_common::windows_build() < 10240 { return Done::Unavailable; } // Windows.Media.Ocr is Windows 10+
     let Ok(engine) = OcrEngine::TryCreateFromUserProfileLanguages() else {
         return Done::Unavailable; // no OCR language pack for any of the user's languages
     };

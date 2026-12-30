@@ -114,6 +114,7 @@ pub fn accessibility_on() -> bool {
 pub(super) static HOT: AtomicI8 = AtomicI8::new(-2);
 
 fn tethering() -> Option<windows::Networking::NetworkOperators::NetworkOperatorTetheringManager> {
+    if winrust_common::windows_build() < 10240 { return None; } // WinRT networking operators are Windows 10+
     use windows::Networking::{Connectivity::NetworkInformation, NetworkOperators::NetworkOperatorTetheringManager};
     unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
     let p = NetworkInformation::GetInternetConnectionProfile().ok()?;

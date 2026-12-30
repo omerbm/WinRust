@@ -107,6 +107,7 @@ fn displayed_session() -> Option<Session> {
 /// Windows' media session manager, asked for once and kept: every new one leaves about 5 KB behind, and the Dynamic Island
 /// reads the media every 1.5 s. A dead one (the service behind it restarted) is replaced.
 pub(super) fn manager() -> Option<windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager> {
+    if winrust_common::windows_build() < 10240 { return None; } // WinRT media transport is Windows 10+
     use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as M;
     static KEPT: std::sync::Mutex<Option<M>> = std::sync::Mutex::new(None);
     static MTA: std::sync::Once = std::sync::Once::new();

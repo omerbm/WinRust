@@ -17,6 +17,7 @@ const GET: usize = 26;
 
 /// The factory with these two methods: the interface has another id on Windows 11 than on Windows 10.
 fn policy() -> Option<IUnknown> {
+    if crate::windows_build() < 10240 { return None; } // the WinRT factory below is Windows 10+
     unsafe {
         let f: IUnknown = RoGetActivationFactory(&HSTRING::from("Windows.Media.Internal.AudioPolicyConfig")).ok()?;
         [0xab3d4648_e242_459f_b02f_541c70306324, 0x2a59116d_6c4f_45e0_a74f_707e3fef9258].into_iter().find_map(|id| {
