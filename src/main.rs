@@ -208,6 +208,7 @@ const PLUGINS: &[Plugin] = &[
         bulk: false, // new and barely tried: only on request
         glyph: "\u{E71D}", // apps
     },
+    #[cfg(not(win7))] // its targets (Copilot/Recall/widgets policies) do not exist before Windows 10
     Plugin {
         name: "debloat",
         title: Tr("Отключить лишнее", "Turn off the junk", "不要な機能をオフ", "Desativar o lixo", "关闭多余功能"),
@@ -220,6 +221,7 @@ const PLUGINS: &[Plugin] = &[
         bulk: false, // changes system behaviour: only on request, never as part of "install everything"
         glyph: "\u{EA18}", // shield
     },
+    #[cfg(not(win7))] // it removes Windows 10/11 bundled apps; there are none to remove on Windows 7
     Plugin {
         name: "purge",
         title: Tr("Удалить приложения", "Remove apps", "アプリを削除", "Remover apps", "移除应用"),

@@ -65,7 +65,7 @@ pub(crate) fn show(raw_id: &str, ignore_fullscreen: bool) -> bool {
     if !ignore_fullscreen && i18n::install::is_fullscreen_or_busy() {
         return false;
     }
-    if !bar_dir().join("topbar.exe").is_file() {
+    if !bar_dir().join("topbar.exe").is_file() && i18n::windows_build() >= 10240 {
         if show_windows_toast(&notice).is_ok() {
             return true;
         }

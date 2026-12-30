@@ -27,9 +27,27 @@ fn main() {
 
     // payload.txt -> `static PAYLOAD: [(&str, &[u8]); N]` with every listed exe from payload\ embedded. Not a `const`: each
     // use of one may carry its own copy, and with ThinLTO the installer held every exe three times (139 MB instead of 47).
+    // A win7-windows target embeds only the exes that were built for it (the caller fills payload\ with them) and
+    // compiles the installer with `cfg(win7)`, which drops the plugins that have no Windows 7 build.
+    println!("cargo:rustc-check-cfg=cfg(win7)");
+    let win7 = env::var("TARGET").map(|t| t.contains("win7")).unwrap_or(false);
+    if win7 {
+        println!("cargo:rustc-cfg=win7");
+    }
     let root = env::var("CARGO_MANIFEST_DIR").unwrap();
     let list = fs::read_to_string(Path::new(&root).join("payload.txt")).expect("payload.txt");
     let names: Vec<&str> = list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(|l| l.split('=').next().unwrap().trim()).collect();
+    let names: Vec<&str> = if win7 {
+        names.into_iter().filter(|n| {
+            let p = Path::new(&root).join("payload").join(n);
+            if !p.is_file() {
+                println!("cargo:warning=win7 build: payload\\{n} is missing, not embedded");
+            }
+            p.is_file()
+        }).collect()
+    } else {
+        names
+    };
     let mut code = format!("pub(crate) static PAYLOAD: [(&str, &[u8]); {}] = [\n", names.len());
     for n in &names {
         let p = Path::new(&root).join("payload").join(n);

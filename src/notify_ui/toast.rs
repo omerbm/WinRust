@@ -75,6 +75,7 @@ fn register_toast() {
 /// Keeps an existing `winrust-update://` protocol registration pointing at `rust-settings.exe` when Settings is
 /// installed, or at `WinRust Updater.exe` when Settings is removed.
 pub(crate) fn refresh_toast_if_registered() {
+    if i18n::windows_build() < 10240 { return; } // Windows toasts are Windows 10+
     if out("reg", &["query", PROTO_KEY]).is_ok() {
         register_toast();
     }

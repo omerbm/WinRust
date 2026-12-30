@@ -44,7 +44,7 @@ jobs:
           cargo fetch --locked --manifest-path plugins/rust-search/Cargo.toml
           python -X utf8 scripts\patch-windows-core-win7.py
       - name: Build workspace plugins for x86_64-win7-windows-msvc
-        run: cargo +nightly build --release --locked -p rs-du -p wiztree -p photoview -p reshell -p rust-shortcuts -p wintools -p rtaskmgr-win32 -p rs-shell --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
+        run: cargo +nightly build --release --locked -p rs-du -p wiztree -p photoview -p reshell -p rust-shortcuts -p wintools -p rtaskmgr-win32 -p rs-shell -p winrust-dev-dl --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
       - name: Build topbar, rust-explorer, rs-wallpaper, rust-settings (WinRT delay-loaded; guarded entry points)
         run: cargo +nightly build --release --locked -p topbar -p rust-explorer -p rs-wallpaper -p rust-settings --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
         env:
@@ -52,6 +52,29 @@ jobs:
       - name: Build rust-search (own project, panic unwind)
         working-directory: plugins/rust-search
         run: cargo +nightly build --release --locked --target x86_64-win7-windows-msvc "-Zbuild-std=std"
+      - name: Assemble payload for the win7 installer (MVP exes only)
+        run: |
+          $rel = 'target\x86_64-win7-windows-msvc\release'
+          $rsRel = 'plugins\rust-search\target\x86_64-win7-windows-msvc\release'
+          New-Item -ItemType Directory -Force payload | Out-Null
+          $map = [ordered]@{
+            'rs.exe' = "$rsRel\rs.exe"; 'rs-launcher.exe' = "$rsRel\rs-launcher.exe"
+            'Task manager.exe' = "$rel\rtaskmgr-win32.exe"; 'rs-du.exe' = "$rel\rs-du.exe"
+            'topbar.exe' = "$rel\topbar.exe"; 'reshell.exe' = "$rel\reshell.exe"
+            'rust-explorer.exe' = "$rel\rust-explorer.exe"; 'rs-shell.exe' = "$rel\rs-shell.exe"
+            'wiztree.exe' = "$rel\wiztree.exe"; 'photoview.exe' = "$rel\photoview.exe"
+            'rust-settings.exe' = "$rel\rust-settings.exe"; 'rust-shortcuts.exe' = "$rel\rust-shortcuts.exe"
+            'rs-wallpaper.exe' = "$rel\rs-wallpaper.exe"; 'wintools.exe' = "$rel\wintools.exe"
+            'winrust-dev-dl.exe' = "$rel\winrust-dev-dl.exe"
+          }
+          foreach ($k in $map.Keys) {
+            if (!(Test-Path $map[$k])) { Write-Error "payload source missing: $($map[$k])"; exit 1 }
+            Copy-Item $map[$k] "payload\$k" -Force
+          }
+      - name: Build plugin-launcher (WinRT delay-loaded; toast and curl self-disable below Windows 10)
+        run: cargo +nightly build --release --locked -p plugin-launcher --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
+        env:
+          RUSTFLAGS: -C link-arg=/DELAYLOAD:combase.dll -C link-arg=/DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll -C link-arg=/DELAYLOAD:api-ms-win-core-winrt-error-l1-1-0.dll -C link-arg=delayimp.lib
       - name: Import dump and audit against Windows 7 SP1
         if: always()
         run: |
@@ -86,6 +109,7 @@ jobs:
             'rs-shell'       = "$rel\rs-shell.exe"
             'rs-wallpaper'   = "$rel\rs-wallpaper.exe"
             'rust-settings'  = "$rel\rust-settings.exe"
+            'plugin-launcher' = "$rel\plugin-launcher.exe"
             'rs'             = "plugins\rust-search\target\x86_64-win7-windows-msvc\release\rs.exe"
             'rs-launcher'    = "plugins\rust-search\target\x86_64-win7-windows-msvc\release\rs-launcher.exe"
           }
@@ -172,6 +196,7 @@ jobs:
           $rsRel = 'plugins\rust-search\target\x86_64-win7-windows-msvc\release'
           if (Test-Path "$rel\rs-du.exe") { if (!(Usage-Probe 'rs-du' (Resolve-Path "$rel\rs-du.exe").Path @('C:', 'D:') 2)) { $fail = $true } }
           if (Test-Path "$rsRel\rs.exe") { if (!(Usage-Probe 'rs' (Resolve-Path "$rsRel\rs.exe").Path @() 2)) { $fail = $true } }
+          if (Test-Path "$rel\plugin-launcher.exe") { if (!(Usage-Probe 'plugin-launcher' (Resolve-Path "$rel\plugin-launcher.exe").Path @('list') 0)) { $fail = $true } }
           foreach ($pair in @(
             @('wiztree', "$rel\wiztree.exe"), @('photoview', "$rel\photoview.exe"),
             @('reshell', "$rel\reshell.exe"), @('rust-shortcuts', "$rel\rust-shortcuts.exe"),
@@ -199,6 +224,7 @@ jobs:
             target/x86_64-win7-windows-msvc/release/rs-shell.exe
             target/x86_64-win7-windows-msvc/release/rs-wallpaper.exe
             target/x86_64-win7-windows-msvc/release/rust-settings.exe
+            target/x86_64-win7-windows-msvc/release/plugin-launcher.exe
             plugins/rust-search/target/x86_64-win7-windows-msvc/release/rs.exe
             plugins/rust-search/target/x86_64-win7-windows-msvc/release/rs-launcher.exe
             win7-report/**

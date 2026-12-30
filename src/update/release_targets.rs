@@ -25,7 +25,7 @@ pub(super) fn targets(name: &str) -> Vec<PathBuf> {
 /// The payload exes each updatable (non-cleanup) plugin installs, with the paths they live at.
 /// Used to tell whether an installed component differs from the copy this installer carries (the Update page).
 pub(super) fn plugin_files(plugin: &str) -> Vec<(&'static str, PathBuf)> {
-    match plugin {
+    let files = match plugin {
         "rust-search" => vec![("rs.exe", prog_dir().join("rs.exe")), ("rs-launcher.exe", prog_dir().join("rs-launcher.exe"))],
         "rtaskmgr-win32" => vec![("Task manager.exe", tm_dir().join("rtaskmgr-win32.exe")), ("rs-du.exe", tm_dir().join("rs-du.exe")), ("debloat.exe", tm_dir().join("debloat.exe"))],
         "topbar" => {
@@ -41,7 +41,11 @@ pub(super) fn plugin_files(plugin: &str) -> Vec<(&'static str, PathBuf)> {
         "rust-settings" => vec![("rust-settings.exe", st_dir().join("rust-settings.exe")), ("rs-wallpaper.exe", st_dir().join("rs-wallpaper.exe"))],
         "rust-shortcuts" => vec![("rust-shortcuts.exe", ks_dir().join("rust-shortcuts.exe"))],
         _ => vec![],
-    }
+    };
+    #[cfg(win7)] // not built for Windows 7: never fetched or swapped by the updater there
+    return files.into_iter().filter(|(n, _)| !matches!(*n, "oxid-settings.exe" | "view-bar-spotify.exe" | "rusty-lyrics.exe" | "debloat.exe" | "purge.exe")).collect();
+    #[cfg(not(win7))]
+    files
 }
 
 pub(super) fn embedded_hashes() -> &'static std::collections::HashMap<&'static str, String> {
@@ -104,7 +108,11 @@ pub(super) struct CurlTransport;
 
 impl ReleaseTransport for CurlTransport {
     fn fetch(&self, url: &str, dst: &Path) -> Result<(), String> {
-        let o = Command::new(i18n::launch::system_program("curl.exe"))
+        let curl = i18n::launch::system_program("curl.exe");
+        if !Path::new(&curl).is_file() {
+            return Err(i18n::install::friendly_update_error("curl.exe (Windows 10 1803+) is missing: updates are unavailable on this Windows"));
+        }
+        let o = Command::new(&curl)
             // -q first: the .curlrc of the user would be read with our rights, and it can name a file to write
             .args(["-q", "-sSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "2", "--max-time", "600", "-w", "%{http_code}", "-o", &dst.to_string_lossy(), url])
             .args(i18n::proxy::curl_args())

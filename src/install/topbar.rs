@@ -172,11 +172,18 @@ fn widget_install(src: &Path) {
 }
 
 pub(crate) fn bar_install() -> Result<(), String> {
-    with_payload(&["topbar.exe", "rs-du.exe", "reshell.exe", "oxid-settings.exe", "view-bar-spotify.exe", "rusty-lyrics.exe"], |d| {
+    #[cfg(win7)]
+    let need = ["topbar.exe", "rs-du.exe", "reshell.exe"]; // oxid-settings, the View Bar widget and Rusty Lyrics are Windows 10+ only
+    #[cfg(not(win7))]
+    let need = ["topbar.exe", "rs-du.exe", "reshell.exe", "oxid-settings.exe", "view-bar-spotify.exe", "rusty-lyrics.exe"];
+    with_payload(&need, |d| {
         fs::create_dir_all(bar_dir()).map_err(|e| e.to_string())?;
-        let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
-        put(&d.join("oxid-settings.exe"), &bar_dir().join("oxid-settings.exe"))?;
-        widget_install(&d.join("view-bar-spotify.exe"));
+        #[cfg(not(win7))]
+        {
+            let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
+            put(&d.join("oxid-settings.exe"), &bar_dir().join("oxid-settings.exe"))?;
+            widget_install(&d.join("view-bar-spotify.exe"));
+        }
         let dst = bar_dir().join("topbar.exe");
         let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);
         put(&d.join("topbar.exe"), &dst)?;
@@ -202,6 +209,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
             reg_add_str(RUN_KEY, "topbar", &format!("\"{}\"", dst.display()))?;
             let _ = winrust_common::launch::program(&dst.to_string_lossy()); // normal user token, like rs-launcher
         }
+        #[cfg(not(win7))]
         lyrics_install(d);
         if feeds_hidden() {
             if let Ok(j) = topbar_journal() {
