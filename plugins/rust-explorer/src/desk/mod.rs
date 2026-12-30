@@ -195,10 +195,7 @@ fn monitor_at(m: RECT, (vx, vy): (i32, i32)) -> windows_sys::Win32::Graphics::Gd
 
 /// The scale of the monitor at `m` over the one the desktop window is drawn at.
 fn monitor_scale(m: RECT, v: (i32, i32)) -> f32 {
-    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-    let (mut dpi, mut dy) = (0, 0);
-    if unsafe { GetDpiForMonitor(monitor_at(m, v), MDT_EFFECTIVE_DPI, &mut dpi, &mut dy) } != 0 { return 1.0; }
-    desk_metrics::relative_scale(dpi, ui::scale())
+    desk_metrics::relative_scale(winrust_common::compat::dpi_for_monitor(monitor_at(m, v)), ui::scale())
 }
 
 /// The work area of the monitor at `m`; both in desktop window coordinates, (vx, vy) = the virtual screen's corner.

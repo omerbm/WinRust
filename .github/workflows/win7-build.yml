@@ -44,7 +44,7 @@ jobs:
           cargo fetch --locked --manifest-path plugins/rust-search/Cargo.toml
           python -X utf8 scripts\patch-windows-core-win7.py
       - name: Build workspace plugins for x86_64-win7-windows-msvc
-        run: cargo +nightly build --release --locked -p rs-du -p wiztree -p photoview -p reshell -p rust-shortcuts -p wintools -p rtaskmgr-win32 --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
+        run: cargo +nightly build --release --locked -p rs-du -p wiztree -p photoview -p reshell -p rust-shortcuts -p wintools -p rtaskmgr-win32 -p rust-explorer --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
       - name: Build rust-search (own project, panic unwind)
         working-directory: plugins/rust-search
         run: cargo +nightly build --release --locked --target x86_64-win7-windows-msvc "-Zbuild-std=std"
@@ -77,6 +77,7 @@ jobs:
             'rust-shortcuts' = "$rel\rust-shortcuts.exe"
             'wintools'       = "$rel\wintools.exe"
             'rtaskmgr'       = "$rel\rtaskmgr-win32.exe"
+            'rust-explorer'  = "$rel\rust-explorer.exe"
             'rs'             = "plugins\rust-search\target\x86_64-win7-windows-msvc\release\rs.exe"
             'rs-launcher'    = "plugins\rust-search\target\x86_64-win7-windows-msvc\release\rs-launcher.exe"
           }
@@ -131,6 +132,7 @@ jobs:
             @('wiztree', "$rel\wiztree.exe"), @('photoview', "$rel\photoview.exe"),
             @('reshell', "$rel\reshell.exe"), @('rust-shortcuts', "$rel\rust-shortcuts.exe"),
             @('wintools', "$rel\wintools.exe"), @('rtaskmgr', "$rel\rtaskmgr-win32.exe"),
+            @('rust-explorer', "$rel\rust-explorer.exe"),
             @('rs-launcher', "$rsRel\rs-launcher.exe"))) {
             if (Test-Path $pair[1]) { if (!(Loop-Probe $pair[0] (Resolve-Path $pair[1]).Path)) { $fail = $true } }
           }
@@ -147,6 +149,7 @@ jobs:
             target/x86_64-win7-windows-msvc/release/rust-shortcuts.exe
             target/x86_64-win7-windows-msvc/release/wintools.exe
             target/x86_64-win7-windows-msvc/release/rtaskmgr-win32.exe
+            target/x86_64-win7-windows-msvc/release/rust-explorer.exe
             plugins/rust-search/target/x86_64-win7-windows-msvc/release/rs.exe
             plugins/rust-search/target/x86_64-win7-windows-msvc/release/rs-launcher.exe
             win7-report/**

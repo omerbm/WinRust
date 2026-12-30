@@ -4,12 +4,8 @@ use super::*;
 
 /// Effective DPI of the monitor containing physical point `(x, y)`; falls back to the process scale.
 pub(crate) fn dpi_at(x: i32, y: i32) -> u32 {
-    unsafe {
-        use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-        let mon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
-        let (mut dx, mut dy) = (0, 0);
-        if !mon.is_null() && GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx != 0 { return dx; }
-    }
+    let mon = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) };
+    if !mon.is_null() { return winrust_common::compat::dpi_for_monitor(mon); }
     (SCALE.get() * 96.0).round().max(96.0) as u32
 }
 
@@ -28,7 +24,7 @@ pub(crate) fn at_dpi<T>(dpi: u32, f: impl FnOnce() -> T) -> T {
 
 /// `at_dpi` with the DPI of the window `h`.
 pub(crate) fn at_dpi_of<T>(h: HWND, f: impl FnOnce() -> T) -> T {
-    at_dpi(unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(h) }, f)
+    at_dpi(winrust_common::compat::dpi_for_window(h), f)
 }
 
 /// A dialog's `WM_DPICHANGED`: it takes the place Windows suggests and is painted again.

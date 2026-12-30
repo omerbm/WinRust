@@ -310,7 +310,7 @@ mod tests {
             let win = make("RxBatchRenameTest", WS_POPUP, ptr::null_mut());
             let edits = [(); 2].map(|_| make("EDIT", WS_CHILD, win));
             DLG.set(Some(Dlg { win, edits, replace: false, items: vec![], taken: HashSet::new(), plan: Plan::default(), first: 0, ok: false, done: false, hot: Hot::None, tracking: false, brush: ptr::null_mut() }));
-            let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(win);
+            let dpi = winrust_common::compat::dpi_for_window(win);
             ui::set_dpi(dpi * 2);
 
             let to = RECT { left: 10, top: 20, right: 10 + 1040, bottom: 20 + 860 };
