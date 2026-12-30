@@ -36,7 +36,7 @@ jobs:
           rustup toolchain install nightly --profile minimal --component rust-src
           rustup default nightly
       - name: Build rs-du for x86_64-win7-windows-msvc
-        run: cargo +nightly build --release --locked -p rs-du --target x86_64-win7-windows-msvc -Zbuild-std=std,panic_abort
+        run: cargo +nightly build --release --locked -p rs-du --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
       - name: Import and subsystem dump
         if: always()
         run: |
@@ -60,6 +60,7 @@ jobs:
             'WindowsGetStringRawBuffer', 'CreateFile2', 'GetSystemTimePreciseAsFileTime',
             'IsProcessCritical', 'GetProcessMitigationPolicy', 'SetProcessMitigationPolicy'
           )
+          if (!(Test-Path win7-report\imports.txt)) { Write-Error "imports.txt missing (did the build produce rs-du.exe?)"; exit 1 }
           $imports = Get-Content win7-report\imports.txt -Raw
           $bad = @()
           foreach ($p in $forbiddenDll) { if ($imports -match $p) { $bad += "DLL: $p" } }
@@ -72,6 +73,7 @@ jobs:
       - name: Smoke run (usage path only; proves loader + main on this OS)
         if: always()
         run: |
+          if (!(Test-Path .\target\x86_64-win7-windows-msvc\release\rs-du.exe)) { Write-Error "rs-du.exe missing (build failed)"; exit 1 }
           $out = & .\target\x86_64-win7-windows-msvc\release\rs-du.exe C: D: 2>&1
           Write-Host $out
           if ($LASTEXITCODE -ne 2) { Write-Error "expected usage exit 2, got $LASTEXITCODE"; exit 1 }
