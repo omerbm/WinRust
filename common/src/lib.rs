@@ -95,12 +95,14 @@ use i18n::file;
 /// Console programs print the UI language, and Rust writes UTF-8: a console decodes those bytes with its output code page,
 /// which is 936 on a Chinese Windows, so every non-ASCII line would come out as noise. Switch this window's output code
 /// page to UTF-8. A pipe or a file is left alone: another program reads those bytes as UTF-8 anyway (rtaskmgr reads rs-du).
+/// Not before Windows 10: a Windows 7 console with CP 65001 fails `WriteConsoleW` outright (error 31) on some
+/// non-ASCII text, and std converts to UTF-16 for the console there anyway.
 pub fn utf8_console() {
     use windows_sys::Win32::System::Console::{GetConsoleMode, GetStdHandle, SetConsoleOutputCP, STD_OUTPUT_HANDLE};
     unsafe {
         let h = GetStdHandle(STD_OUTPUT_HANDLE);
         let mut mode = 0u32;
-        if !h.is_null() && h != windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE && GetConsoleMode(h, &mut mode) != 0 {
+        if !h.is_null() && h != windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE && GetConsoleMode(h, &mut mode) != 0 && windows_build() >= 10240 {
             SetConsoleOutputCP(65001);
         }
     }
