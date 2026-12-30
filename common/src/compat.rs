@@ -126,6 +126,28 @@ pub fn system_metrics_for_dpi(index: i32, dpi: u32) -> i32 {
     unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics(index) }
 }
 
+type SpiForDpiFn = unsafe extern "system" fn(u32, u32, *mut c_void, u32, u32) -> i32;
+
+/// `SystemParametersInfoForDpi` (Windows 10 1607+) when present, else `SystemParametersInfoW`
+/// (the dpi argument is ignored there).
+pub fn system_parameters_info_for_dpi(action: u32, param: u32, data: *mut c_void, win_ini: u32, dpi: u32) -> i32 {
+    if let Some(f) = proc(user32(), b"SystemParametersInfoForDpi\0") {
+        return unsafe { std::mem::transmute::<usize, SpiForDpiFn>(f)(action, param, data, win_ini, dpi) };
+    }
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::SystemParametersInfoW(action, param, data, win_ini) }
+}
+
+type IsProcessCriticalFn = unsafe extern "system" fn(HANDLE, *mut i32) -> i32;
+
+/// `IsProcessCritical` (Windows 8.1+) resolved at run time. Where it does not exist the query
+/// reports failure, so callers that treat failure as "not eligible" stay conservative.
+pub fn is_process_critical(handle: HANDLE, critical: *mut i32) -> bool {
+    match proc(kernel32(), b"IsProcessCritical\0") {
+        Some(f) => unsafe { std::mem::transmute::<usize, IsProcessCriticalFn>(f)(handle, critical) != 0 },
+        None => false,
+    }
+}
+
 /// `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` (Windows 10 1703+) when present.
 pub fn set_process_per_monitor_v2() -> bool {
     proc(user32(), b"SetProcessDpiAwarenessContext\0")

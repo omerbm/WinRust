@@ -1,7 +1,6 @@
 use super::*;
 use std::{cell::RefCell, mem::size_of};
 use crate::ui;
-use windows_sys::Win32::UI::HiDpi::SystemParametersInfoForDpi;
 
 // ---------- Native Icon Font & Per-Item Cached Shadowed Labels ----------
 
@@ -44,7 +43,7 @@ unsafe fn label_logfont(dpi: u32, query_dpi: u32) -> LOGFONTW {
         let mut lf: LOGFONTW = std::mem::zeroed();
         // After switching displays, the implicit system DPI can still be the old one. Request
         // the same DPI we divide by below, so the monitor scale is applied exactly once.
-        let got = SystemParametersInfoForDpi(SPI_GETICONTITLELOGFONT, size_of::<LOGFONTW>() as u32, &mut lf as *mut _ as _, 0, query_dpi) != 0
+        let got = winrust_common::compat::system_parameters_info_for_dpi(SPI_GETICONTITLELOGFONT, size_of::<LOGFONTW>() as u32, &mut lf as *mut _ as _, 0, query_dpi) != 0
             && lf.lfFaceName[0] != 0;
         let face = if got {
             let end = lf.lfFaceName.iter().position(|&c| c == 0).unwrap_or(lf.lfFaceName.len());

@@ -8,7 +8,7 @@ use windows_sys::Win32::{
     Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS, FILETIME, HANDLE, HWND, WAIT_TIMEOUT},
     Security::{GetLengthSid, IsValidSid, SECURITY_MAX_SID_SIZE, TOKEN_USER, TokenUser, TokenSessionId, GetTokenInformation, IsWellKnownSid, TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TokenElevation, TokenIntegrityLevel, WinMediumLabelSid},
     Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT,
-    System::{RestartManager::*, Threading::{GetCurrentProcess, GetProcessId, GetProcessTimes, IsProcessCritical, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject}},
+    System::{RestartManager::*, Threading::{GetCurrentProcess, GetProcessId, GetProcessTimes, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject}},
     UI::WindowsAndMessaging::*,
 };
 use winrust_common::window_list;
@@ -151,7 +151,7 @@ fn ordinary(process: &OwnedHandle) -> bool {
         let h = process.as_raw_handle();
         let mut critical = 0;
         let mut token = ptr::null_mut();
-        if IsProcessCritical(h, &mut critical) == 0 || critical != 0 || OpenProcessToken(h, TOKEN_QUERY, &mut token) == 0 {
+        if !winrust_common::compat::is_process_critical(h, &mut critical) || critical != 0 || OpenProcessToken(h, TOKEN_QUERY, &mut token) == 0 {
             return false;
         }
         let token = OwnedHandle::from_raw_handle(token);
