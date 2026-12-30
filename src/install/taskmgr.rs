@@ -53,12 +53,17 @@ pub(crate) fn tm_install() -> Result<(), String> {
     if let Some(old) = i18n::reg::get_text(TM_KEY, "Debugger").filter(|_| !tm_installed() && reg_str(TM_STATE, "Debugger").is_none()) {
         reg_add_str(TM_STATE, "Debugger", &old)?;
     }
-    with_payload(&["Task manager.exe", "rs-du.exe", "debloat.exe"], |d| {
+    #[cfg(win7)]
+    let need = ["Task manager.exe", "rs-du.exe"]; // debloat.exe is not built for Windows 7 (its targets are Windows 10+)
+    #[cfg(not(win7))]
+    let need = ["Task manager.exe", "rs-du.exe", "debloat.exe"];
+    with_payload(&need, |d| {
         let dst = tm_dir().join("rtaskmgr-win32.exe");
         let _ = run("taskkill", &["/f", "/im", "rtaskmgr-win32.exe"]); // an update: a running exe cannot be overwritten
         fs::create_dir_all(tm_dir()).map_err(|e| e.to_string())?;
         put(&d.join("Task manager.exe"), &dst)?;
         put(&d.join("rs-du.exe"), &tm_dir().join("rs-du.exe"))?;
+        #[cfg(not(win7))]
         put(&d.join("debloat.exe"), &tm_dir().join("debloat.exe"))?; // the Speed page's optional groups (updaters, Defender, NTFS, hosts)
         // the search (and the bar's Start panel) lists Start Menu shortcuts only, so without one the task manager is invisible to them
         soft(t!("ярлык в меню Пуск не создан, поиск не увидит диспетчер", "Start menu shortcut was not created, search will not find the task manager", ar: "لم يُنشأ اختصار قائمة ابدأ، فلن يجد البحث إدارة المهام", ja: "スタート メニューのショートカットを作成できませんでした。検索でタスク マネージャーが見つかりません", pt: "O atalho do menu Iniciar não foi criado; a pesquisa não encontrará o gerenciador de tarefas", zh: "开始菜单快捷方式未创建，搜索将找不到任务管理器", es: "no se creó el acceso directo del menú Inicio; la búsqueda no encontrará el administrador de tareas", de: "Die Startmenü-Verknüpfung wurde nicht erstellt, die Suche findet den Task-Manager nicht", fr: "le raccourci du menu Démarrer n’a pas été créé ; le Gestionnaire des tâches ne sera pas trouvé par la recherche", tr: "Başlat menüsü kısayolu oluşturulamadı; arama Görev Yöneticisi'ni bulamayacak", tw: "未建立「開始」功能表捷徑，搜尋將找不到工作管理員", uk: "ярлик у меню «Пуск» не створено, пошук не побачить диспетчер завдань", pl: "nie utworzono skrótu w menu Start, wyszukiwanie nie znajdzie menedżera zadań"), shortcut(&start_lnk("Task manager"), &dst, ""));
