@@ -10,7 +10,7 @@ use windows_sys::{
     Win32::{
         Foundation::{FILETIME, HANDLE, HMODULE, HWND, ERROR_NOT_SUPPORTED, SetLastError},
         Graphics::Gdi::{GetDC, GetDeviceCaps, HMONITOR, LOGPIXELSX, ReleaseDC},
-        Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FILE_ID_INFO, FILE_INFORMATION_CLASS, FileBasicInfo, FileIdInfo, GetFileInformationByHandle},
+        Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FILE_ID_INFO, FILE_INFO_BY_HANDLE_CLASS, FileBasicInfo, FileIdInfo, GetFileInformationByHandle},
         System::{
             LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW},
             Threading::PROCESS_INFORMATION_CLASS,
@@ -52,7 +52,7 @@ fn proc(m: HMODULE, name: &[u8]) -> Option<usize> {
 }
 
 type DpiForWindowFn = unsafe extern "system" fn(HWND) -> u32;
-type DpiForMonitorFn = unsafe extern "system" fn(HMONITOR, u32, *mut u32, *mut u32) -> i32;
+type DpiForMonitorFn = unsafe extern "system" fn(HMONITOR, i32, *mut u32, *mut u32) -> i32;
 type SetProcessAwarenessFn = unsafe extern "system" fn(windows_sys::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT) -> i32;
 type SetThreadAwarenessFn = unsafe extern "system" fn(windows_sys::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT) -> windows_sys::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT;
 
@@ -64,7 +64,7 @@ fn system_dpi(hwnd: HWND) -> u32 {
         if dc.is_null() {
             return 96;
         }
-        let dpi = GetDeviceCaps(dc, LOGPIXELSX);
+        let dpi = GetDeviceCaps(dc, LOGPIXELSX as i32);
         ReleaseDC(hwnd, dc);
         if dpi > 0 { dpi as u32 } else { 96 }
     }
@@ -121,8 +121,9 @@ pub fn thread_dpi_restore(prev: usize) {
     }
 }
 
-type FileInfoExFn = unsafe extern "system" fn(HANDLE, FILE_INFORMATION_CLASS, *mut c_void, u32) -> i32;
+type FileInfoExFn = unsafe extern "system" fn(HANDLE, FILE_INFO_BY_HANDLE_CLASS, *mut c_void, u32) -> i32;
 type ProcessInfoFn = unsafe extern "system" fn(HANDLE, PROCESS_INFORMATION_CLASS, *mut c_void, u32) -> i32;
+type SetProcessInfoFn = unsafe extern "system" fn(HANDLE, PROCESS_INFORMATION_CLASS, *const c_void, u32) -> i32;
 
 fn ft_i64(ft: &FILETIME) -> i64 {
     (((ft.dwHighDateTime as u64) << 32) | ft.dwLowDateTime as u64) as i64
@@ -132,7 +133,7 @@ fn ft_i64(ft: &FILETIME) -> i64 {
 /// the two classes this crate asks for by handle are filled from `GetFileInformationByHandle` (Vista+):
 /// `FileBasicInfo` gets the write time as its change time, `FileIdInfo` the volume serial and the file
 /// index as the identifier. Other classes fail with `ERROR_NOT_SUPPORTED` in the last error.
-pub fn get_file_information_by_handle_ex(handle: HANDLE, info_class: FILE_INFORMATION_CLASS, buffer: *mut c_void, len: u32) -> bool {
+pub fn get_file_information_by_handle_ex(handle: HANDLE, info_class: FILE_INFO_BY_HANDLE_CLASS, buffer: *mut c_void, len: u32) -> bool {
     if let Some(f) = proc(kernel32(), b"GetFileInformationByHandleEx\0") {
         return unsafe { std::mem::transmute::<usize, FileInfoExFn>(f)(handle, info_class, buffer, len) != 0 };
     }
@@ -148,7 +149,7 @@ pub fn get_file_information_by_handle_ex(handle: HANDLE, info_class: FILE_INFORM
     let identified = |bi: &BY_HANDLE_FILE_INFORMATION, buffer: *mut c_void| unsafe {
         let out = &mut *buffer.cast::<FILE_ID_INFO>();
         *out = std::mem::zeroed();
-        out.VolumeSerialNumber = bi.dwVolumeSerialNumber;
+        out.VolumeSerialNumber = bi.dwVolumeSerialNumber as u64;
         out.FileId.Identifier[..4].copy_from_slice(&bi.nFileIndexLow.to_le_bytes());
         out.FileId.Identifier[4..8].copy_from_slice(&bi.nFileIndexHigh.to_le_bytes());
     };
@@ -182,9 +183,9 @@ pub fn get_process_information(handle: HANDLE, info_class: PROCESS_INFORMATION_C
 }
 
 /// `SetProcessInformation` (Windows 10+) resolved at run time; see `get_process_information`.
-pub fn set_process_information(handle: HANDLE, info_class: PROCESS_INFORMATION_CLASS, buffer: *mut c_void, size: u32) -> bool {
+pub fn set_process_information(handle: HANDLE, info_class: PROCESS_INFORMATION_CLASS, buffer: *const c_void, size: u32) -> bool {
     match proc(kernel32(), b"SetProcessInformation\0") {
-        Some(f) => unsafe { std::mem::transmute::<usize, ProcessInfoFn>(f)(handle, info_class, buffer, size) != 0 },
+        Some(f) => unsafe { std::mem::transmute::<usize, SetProcessInfoFn>(f)(handle, info_class, buffer, size) != 0 },
         None => {
             unsafe { SetLastError(ERROR_NOT_SUPPORTED) };
             false
@@ -195,13 +196,14 @@ pub fn set_process_information(handle: HANDLE, info_class: PROCESS_INFORMATION_C
 /// COM entry points linked to ole32.dll explicitly. windows-sys 0.61 links a few of them to
 /// combase.dll (Windows 8+), so through windows-sys they make a Windows 7 binary unloadable.
 pub mod ole32 {
-    use windows_sys::core::GUID;
-    windows_link::link!("ole32.dll" "system"
-        fn CoInitializeEx(pv_reserved: *const core::ffi::c_void, dw_co_init: u32) -> i32;
-        fn CoUninitialize();
-        fn CoCreateInstance(rclsid: *const GUID, punk_outer: *const core::ffi::c_void, dw_cls_context: u32, riid: *const GUID, ppv: *mut *mut core::ffi::c_void) -> i32;
-        fn CoTaskMemFree(pv: *const core::ffi::c_void);
-    );
+    mod raw {
+        use windows_sys::core::GUID;
+        windows_link::link!("ole32.dll" "system" fn CoInitializeEx(pv_reserved: *const core::ffi::c_void, dw_co_init: u32) -> i32);
+        windows_link::link!("ole32.dll" "system" fn CoUninitialize());
+        windows_link::link!("ole32.dll" "system" fn CoCreateInstance(rclsid: *const GUID, punk_outer: *const core::ffi::c_void, dw_cls_context: u32, riid: *const GUID, ppv: *mut *mut core::ffi::c_void) -> i32);
+        windows_link::link!("ole32.dll" "system" fn CoTaskMemFree(pv: *const core::ffi::c_void));
+    }
+    pub use raw::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize};
 }
 
 /// GUID equality through the fields, for the tests (GUID has no derived PartialEq in windows-sys).

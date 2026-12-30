@@ -62,6 +62,7 @@ jobs:
           )
           if (!(Test-Path win7-report\imports.txt)) { Write-Error "imports.txt missing (did the build produce rs-du.exe?)"; exit 1 }
           $imports = Get-Content win7-report\imports.txt -Raw
+          if ($imports -notmatch 'Dump of file') { Write-Error "imports.txt is not a dumpbin listing (build failed?)"; exit 1 }
           $bad = @()
           foreach ($p in $forbiddenDll) { if ($imports -match $p) { $bad += "DLL: $p" } }
           foreach ($f in $forbiddenFn) { if ($imports -match [regex]::Escape($f)) { $bad += "FN: $f" } }
