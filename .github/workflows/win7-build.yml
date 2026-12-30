@@ -1,7 +1,8 @@
-# Windows 7 build (fork-only): nightly -Zbuild-std for the Tier 3 x86_64-win7-windows-msvc target,
-# then an import audit. The runner is a modern Windows, so a smoke run there only proves the loader
-# gets past the import table on a new OS; the audit is what proves the binary can load on Windows 7
-# SP1 (+ Platform Update): no combase.dll, no post-Windows 7 entry points in the import table.
+# Windows 7 build (fork-only MVP subset): nightly -Zbuild-std for the Tier 3
+# x86_64-win7-windows-msvc target, then an import audit against Windows 7 SP1. The runner is a
+# modern Windows, so smoke probes there only prove the loader gets past the import table on a new
+# OS; the audit is what proves a binary can load on Windows 7 (stock SP1 here: functions whose
+# minimum is Windows 8+ or that live in combase.dll must not be in any import table).
 name: win7 build
 on:
   push:
@@ -16,8 +17,8 @@ permissions:
   contents: read
 
 jobs:
-  spike:
-    name: win7 spike (rs-du)
+  build:
+    name: win7 build + audit
     timeout-minutes: 90
     runs-on: windows-latest
     steps:
@@ -28,32 +29,31 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: .
+          workspaces: |
+            .
+            plugins/rust-search
           cache-all-crates: true
           save-if: ${{ startsWith(github.ref_name, 'win7') || github.ref_name == 'main' }}
       - name: Nightly toolchain with rust-src (Tier 3 win7 target, no prebuilt std)
         run: |
           rustup toolchain install nightly --profile minimal --component rust-src
           rustup default nightly
-      - name: Build rs-du for x86_64-win7-windows-msvc
-        run: cargo +nightly build --release --locked -p rs-du --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
-      - name: Import and subsystem dump
+      - name: Build workspace plugins for x86_64-win7-windows-msvc
+        run: cargo +nightly build --release --locked -p rs-du -p wiztree -p photoview -p reshell -p rust-shortcuts --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
+      - name: Build rust-search (own project, panic unwind)
+        working-directory: plugins/rust-search
+        run: cargo +nightly build --release --locked --target x86_64-win7-windows-msvc "-Zbuild-std=std"
+      - name: Import dump and audit against Windows 7 SP1
         if: always()
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           $dumpbin = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1).FullName
           New-Item -ItemType Directory -Force win7-report | Out-Null
-          & $dumpbin /imports target\x86_64-win7-windows-msvc\release\rs-du.exe > win7-report\imports.txt
-          & $dumpbin /headers target\x86_64-win7-windows-msvc\release\rs-du.exe > win7-report\headers.txt
-          Get-Content win7-report\headers.txt | Select-String 'subsystem|machine'
-      - name: Audit imports against Windows 7 SP1
-        if: always()
-        run: |
+          # GetFileInformationByHandleEx / SetFileInformationByHandle are deliberately not forbidden:
+          # both are Windows Vista+ functions present in stock Windows 7 kernel32 (only some
+          # information classes are Windows 8+), and std's fs module imports them itself.
           $forbiddenDll = @('combase\.dll')
-          # GetFileInformationByHandleEx and SetFileInformationByHandle are NOT here: both are
-          # Windows Vista+ functions present in stock Windows 7 kernel32 (only some information
-          # classes are Windows 8+), and std's fs module imports them itself.
           $forbiddenFn = @(
             'GetDpiForWindow', 'SetProcessDpiAwarenessContext', 'SetThreadDpiAwarenessContext',
             'GetDpiForMonitor', 'AdjustWindowRectExForDpi', 'GetSystemMetricsForDpi',
@@ -63,31 +63,81 @@ jobs:
             'WindowsGetStringRawBuffer', 'CreateFile2', 'GetSystemTimePreciseAsFileTime',
             'IsProcessCritical', 'GetProcessMitigationPolicy', 'SetProcessMitigationPolicy'
           )
-          if (!(Test-Path win7-report\imports.txt)) { Write-Error "imports.txt missing (did the build produce rs-du.exe?)"; exit 1 }
-          $imports = Get-Content win7-report\imports.txt -Raw
-          if ($imports -notmatch 'Dump of file') { Write-Error "imports.txt is not a dumpbin listing (build failed?)"; exit 1 }
+          $rel = 'target\x86_64-win7-windows-msvc\release'
+          $exes = [ordered]@{
+            'rs-du'          = "$rel\rs-du.exe"
+            'wiztree'        = "$rel\wiztree.exe"
+            'photoview'      = "$rel\photoview.exe"
+            'reshell'        = "$rel\reshell.exe"
+            'rust-shortcuts' = "$rel\rust-shortcuts.exe"
+            'rs'             = "plugins\rust-search\target\x86_64-win7-windows-msvc\release\rs.exe"
+            'rs-launcher'    = "plugins\rust-search\target\x86_64-win7-windows-msvc\release\rs-launcher.exe"
+          }
           $bad = @()
-          foreach ($p in $forbiddenDll) { if ($imports -match $p) { $bad += "DLL: $p" } }
-          foreach ($f in $forbiddenFn) { if ($imports -match [regex]::Escape($f)) { $bad += "FN: $f" } }
+          foreach ($name in $exes.Keys) {
+            $path = $exes[$name]
+            if (!(Test-Path $path)) { $bad += "${name}: exe missing ($path)"; continue }
+            & $dumpbin /imports $path > "win7-report\$name-imports.txt"
+            & $dumpbin /headers $path > "win7-report\$name-headers.txt"
+            $imports = Get-Content "win7-report\$name-imports.txt" -Raw
+            if ($imports -notmatch 'Dump of file') { $bad += "${name}: imports dump is not a dumpbin listing"; continue }
+            foreach ($p in $forbiddenDll) { if ($imports -match $p) { $bad += "${name}: DLL $p" } }
+            foreach ($f in $forbiddenFn) { if ($imports -match [regex]::Escape($f)) { $bad += "${name}: FN $f" } }
+            $sub = (Get-Content "win7-report\$name-headers.txt" | Select-String 'subsystem version').Line
+            Write-Host "${name}: $sub"
+          }
           if ($bad) {
             Write-Error ("Post-Windows 7 imports found:`n" + ($bad -join "`n"))
             exit 1
           }
-          Write-Host "import audit clean: no combase.dll, no post-Windows 7 entry points"
-      - name: Smoke run (usage path only; proves loader + main on this OS)
+          Write-Host "import audit clean for $($exes.Count) exes"
+      - name: Smoke probes (usage exits + start-and-kill for the window programs)
         if: always()
         run: |
-          if (!(Test-Path .\target\x86_64-win7-windows-msvc\release\rs-du.exe)) { Write-Error "rs-du.exe missing (build failed)"; exit 1 }
-          $exe = (Resolve-Path .\target\x86_64-win7-windows-msvc\release\rs-du.exe).Path
-          $p = Start-Process -FilePath $exe -ArgumentList 'C:', 'D:' -Wait -PassThru -NoNewWindow -RedirectStandardError win7-report\rs-du-stderr.txt -RedirectStandardOutput win7-report\rs-du-stdout.txt
-          Get-Content win7-report\rs-du-stderr.txt
-          if ($p.ExitCode -ne 2) { Write-Error "expected usage exit 2, got $($p.ExitCode)"; exit 1 }
+          $fail = $false
+          function Usage-Probe($label, $exe, $argList, $expect) {
+            $p = Start-Process -FilePath $exe -ArgumentList $argList -Wait -PassThru -NoNewWindow -RedirectStandardError win7-report\$label-stderr.txt -RedirectStandardOutput win7-report\$label-stdout.txt
+            if ($p.ExitCode -ne $expect) { Write-Host "SMOKE FAIL $label`: exit $($p.ExitCode), expected $expect"; return $false }
+            Write-Host "smoke ok $label (usage exit $expect)"
+            return $true
+          }
+          function Loop-Probe($label, $exe) {
+            $p = Start-Process -FilePath $exe -PassThru
+            Start-Sleep -Seconds 4
+            if (!$p.HasExited) {
+              Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+              Write-Host "smoke ok $label (stayed up, loader + main reached)"
+              return $true
+            }
+            if ($p.ExitCode -in @(-1073741511, -1073741701, -1073741819)) {
+              Write-Host "SMOKE FAIL $label`: loader/crash exit $($p.ExitCode)"
+              return $false
+            }
+            Write-Host "smoke ok $label (exited early with $($p.ExitCode), no loader error)"
+            return $true
+          }
+          $rel = 'target\x86_64-win7-windows-msvc\release'
+          $rsRel = 'plugins\rust-search\target\x86_64-win7-windows-msvc\release'
+          if (Test-Path "$rel\rs-du.exe") { if (!(Usage-Probe 'rs-du' (Resolve-Path "$rel\rs-du.exe").Path @('C:', 'D:') 2)) { $fail = $true } }
+          if (Test-Path "$rsRel\rs.exe") { if (!(Usage-Probe 'rs' (Resolve-Path "$rsRel\rs.exe").Path @() 2)) { $fail = $true } }
+          foreach ($pair in @(
+            @('wiztree', "$rel\wiztree.exe"), @('photoview', "$rel\photoview.exe"),
+            @('reshell', "$rel\reshell.exe"), @('rust-shortcuts', "$rel\rust-shortcuts.exe"),
+            @('rs-launcher', "$rsRel\rs-launcher.exe"))) {
+            if (Test-Path $pair[1]) { if (!(Loop-Probe $pair[0] (Resolve-Path $pair[1]).Path)) { $fail = $true } }
+          }
+          if ($fail) { exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: win7-rs-du
+          name: win7-exes
           path: |
             target/x86_64-win7-windows-msvc/release/rs-du.exe
-            win7-report/imports.txt
-            win7-report/headers.txt
+            target/x86_64-win7-windows-msvc/release/wiztree.exe
+            target/x86_64-win7-windows-msvc/release/photoview.exe
+            target/x86_64-win7-windows-msvc/release/reshell.exe
+            target/x86_64-win7-windows-msvc/release/rust-shortcuts.exe
+            plugins/rust-search/target/x86_64-win7-windows-msvc/release/rs.exe
+            plugins/rust-search/target/x86_64-win7-windows-msvc/release/rs-launcher.exe
+            win7-report/**
           if-no-files-found: error

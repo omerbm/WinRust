@@ -2,7 +2,7 @@
 //! resolved at run time in `compat` (they are Windows 8.1/10 and would keep a Windows 7 binary from
 //! loading at all); before Windows 10 a program is system-aware at best, so every monitor reports the
 //! same display DC density there.
-pub use crate::compat::{dpi_for_monitor, dpi_for_window, thread_dpi_restore, thread_dpi_v2_enter};
+pub use crate::compat::{dpi_for_monitor, dpi_for_system, dpi_for_window, thread_dpi_restore, thread_dpi_v2_enter};
 
 /// Makes the calling process per-monitor DPI aware (V2): Windows then sends `WM_DPICHANGED` when the display scale
 /// changes and does not bitmap-stretch the windows. Call it before any window is created.

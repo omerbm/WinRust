@@ -204,14 +204,14 @@ pub(crate) unsafe fn ensure_icons(h: HWND) {
 /// The icon of a shell item that is no file ("shell:AppsFolder\<app id>"): the path form of SHGetFileInfoW does not
 /// parse it, its item id list does. 0 = none. Runs on the icon worker (COM is initialized there).
 pub(crate) unsafe fn shell_item_icon(name: &str) -> isize {
-    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{SHGFI_PIDL, SHParseDisplayName}};
+    use windows_sys::Win32::UI::Shell::{SHGFI_PIDL, SHParseDisplayName};
     let mut pidl = null_mut();
     if SHParseDisplayName(wide(name).as_ptr(), null_mut(), &mut pidl, 0, null_mut()) != 0 || pidl.is_null() {
         return 0;
     }
     let mut fi: SHFILEINFOW = zeroed();
     SHGetFileInfoW(pidl as *const u16, 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_PIDL | SHGFI_ICON | SHGFI_LARGEICON);
-    CoTaskMemFree(pidl as *const _);
+    winrust_common::compat::ole32::CoTaskMemFree(pidl as *const core::ffi::c_void);
     fi.hIcon as isize
 }
 

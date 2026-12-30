@@ -35,20 +35,16 @@ thread_local! {
 static BUSY: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn stamp(path: &Path) -> Option<Stamp> {
-    use windows_sys::Win32::Storage::FileSystem::{
-        FILE_BASIC_INFO, FILE_FLAG_OPEN_NO_RECALL, FILE_ID_INFO, FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx,
-    };
+    use windows_sys::Win32::Storage::FileSystem::{FILE_BASIC_INFO, FILE_FLAG_OPEN_NO_RECALL, FILE_ID_INFO, FileBasicInfo, FileIdInfo};
     let file = std::fs::File::options().access_mode(0).custom_flags(FILE_FLAG_OPEN_NO_RECALL).open(path).ok()?;
     let m = file.metadata().ok()?;
     if !m.is_file() || m.file_attributes() & IN_CLOUD != 0 { return None; }
     let mut id = FILE_ID_INFO::default();
     let mut basic = FILE_BASIC_INFO::default();
     let h = file.as_raw_handle() as _;
-    unsafe {
-        if GetFileInformationByHandleEx(h, FileIdInfo, (&raw mut id).cast(), size_of::<FILE_ID_INFO>() as u32) == 0
-            || GetFileInformationByHandleEx(h, FileBasicInfo, (&raw mut basic).cast(), size_of::<FILE_BASIC_INFO>() as u32) == 0
-            || id.FileId.Identifier == [0; 16] { return None; }
-    }
+    if !winrust_common::compat::get_file_information_by_handle_ex(h, FileIdInfo, (&raw mut id).cast(), size_of::<FILE_ID_INFO>() as u32)
+        || !winrust_common::compat::get_file_information_by_handle_ex(h, FileBasicInfo, (&raw mut basic).cast(), size_of::<FILE_BASIC_INFO>() as u32)
+        || id.FileId.Identifier == [0; 16] { return None; }
     Some(Stamp { volume: id.VolumeSerialNumber, id: id.FileId.Identifier, size: m.len(),
         written: basic.LastWriteTime, changed: basic.ChangeTime })
 }

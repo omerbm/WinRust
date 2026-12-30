@@ -22,7 +22,6 @@ use windows_sys::Win32::{
     Graphics::GdiPlus::{GdiplusShutdown, GdiplusStartup, GdiplusStartupInput},
     System::{DataExchange::COPYDATASTRUCT, LibraryLoader::GetModuleHandleW},
     UI::{
-        HiDpi::{GetDpiForSystem, GetDpiForWindow},
         WindowsAndMessaging::*,
     },
 };
@@ -69,7 +68,7 @@ fn main() {
         input.GdiplusVersion = 1;
         GdiplusStartup(&mut token, &input, null_mut());
         let _ = winrust_common::dpi::per_monitor_aware_v2();
-        let dpi = GetDpiForSystem() as i32;
+        let dpi = winrust_common::compat::dpi_for_system() as i32;
         APP.with_borrow_mut(|a| {
             a.dpi = dpi;
             a.table = table;
@@ -104,7 +103,7 @@ fn main() {
             null(),
         );
         if !hwnd.is_null() {
-            let win_dpi = GetDpiForWindow(hwnd) as i32;
+            let win_dpi = winrust_common::compat::dpi_for_window(hwnd) as i32;
             if win_dpi > 0 && win_dpi != dpi {
                 APP.with_borrow_mut(|a| a.dpi = win_dpi);
                 refresh_fonts();

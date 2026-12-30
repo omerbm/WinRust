@@ -59,7 +59,8 @@ impl ComStaGuard {
     }
 
     pub(crate) unsafe fn enter() -> Self {
-        use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+        use winrust_common::compat::ole32::CoInitializeEx;
+        use windows_sys::Win32::System::Com::COINIT_APARTMENTTHREADED;
         Self {
             uninit: Self::should_uninit(CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32)),
             _not_send: std::marker::PhantomData,
@@ -70,7 +71,7 @@ impl ComStaGuard {
 impl Drop for ComStaGuard {
     fn drop(&mut self) {
         if self.uninit {
-            unsafe { windows_sys::Win32::System::Com::CoUninitialize() };
+            unsafe { winrust_common::compat::ole32::CoUninitialize() };
         }
     }
 }
@@ -199,9 +200,8 @@ mod tests {
 
     #[test]
     fn com_sta_guard_balances_sta_and_respects_changed_mode_on_worker_thread() {
-        use windows_sys::Win32::System::Com::{
-            COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize,
-        };
+        use winrust_common::compat::ole32::{CoInitializeEx, CoUninitialize};
+        use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED};
         const S_OK: i32 = 0;
         const RPC_E_CHANGED_MODE: i32 = 0x8001_0106u32 as i32;
 

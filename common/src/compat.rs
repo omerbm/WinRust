@@ -52,6 +52,7 @@ fn proc(m: HMODULE, name: &[u8]) -> Option<usize> {
 }
 
 type DpiForWindowFn = unsafe extern "system" fn(HWND) -> u32;
+type DpiForSystemFn = unsafe extern "system" fn() -> u32;
 type DpiForMonitorFn = unsafe extern "system" fn(HMONITOR, i32, *mut u32, *mut u32) -> i32;
 type SetProcessAwarenessFn = unsafe extern "system" fn(windows_sys::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT) -> i32;
 type SetThreadAwarenessFn = unsafe extern "system" fn(windows_sys::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT) -> windows_sys::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT;
@@ -80,6 +81,17 @@ pub fn dpi_for_window(hwnd: HWND) -> u32 {
         }
     }
     system_dpi(hwnd)
+}
+
+/// System DPI: `GetDpiForSystem` (Windows 10 1607+) when present, else the screen DC density.
+pub fn dpi_for_system() -> u32 {
+    if let Some(f) = proc(user32(), b"GetDpiForSystem\0") {
+        let dpi = unsafe { std::mem::transmute::<usize, DpiForSystemFn>(f)() };
+        if dpi >= 48 {
+            return dpi;
+        }
+    }
+    system_dpi(std::ptr::null_mut())
 }
 
 /// Effective DPI of a monitor: `GetDpiForMonitor` (Windows 8.1+, shcore.dll) when present, else the
