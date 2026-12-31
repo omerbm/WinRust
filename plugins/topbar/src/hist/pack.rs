@@ -124,7 +124,7 @@ unsafe fn compress(b: &[u8]) -> Option<Vec<u8>> {
     let (mut out, mut n) = (vec![0u8; b.len()], 0);
     let ok = xfer(c, b.as_ptr().cast(), b.len(), out.as_mut_ptr().cast(), out.len() as u32, &mut n) != 0;
     close(c);
-    (ok && n < b.len()).then(|| out[..n].to_vec())
+    (ok && (n as usize) < b.len()).then(|| out[..n as usize].to_vec())
 }
 
 unsafe fn decompress(b: &[u8], len: usize) -> Option<Vec<u8>> {
@@ -137,7 +137,7 @@ unsafe fn decompress(b: &[u8], len: usize) -> Option<Vec<u8>> {
     let (mut out, mut n) = (vec![0u8; len], 0);
     let ok = xfer(d, b.as_ptr().cast(), b.len(), out.as_mut_ptr().cast(), len as u32, &mut n) != 0;
     close(d);
-    (ok && n == len).then_some(out)
+    (ok && n as usize == len).then_some(out)
 }
 
 /// A small DIB of `dib` (`w` x `h`) for the panel; empty when Windows refuses the bitmap.
