@@ -3,7 +3,57 @@
 use super::*;
 use super::layout::fit_image;
 use super::store::dib_pixel_offset;
-use windows_sys::Win32::Storage::Compression::*;
+use windows_sys::Win32::Storage::Compression::COMPRESS_ALGORITHM_XPRESS_HUFF;
+
+/// The cabinet compression entry points are Windows 8+: resolved at run time. Where they do not
+/// exist (Windows 7) packing simply never shrinks and packed history comes back as None.
+mod cabinet {
+    use std::ffi::c_void;
+    use std::sync::OnceLock;
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+
+    pub(super) type CreateFn = unsafe extern "system" fn(i32, *const c_void, *mut *mut c_void) -> i32;
+    pub(super) type XferFn = unsafe extern "system" fn(*mut c_void, *const c_void, usize, *mut c_void, u32, *mut u32) -> i32;
+    pub(super) type CloseFn = unsafe extern "system" fn(*mut c_void);
+
+    pub(super) struct Api {
+        pub create_c: Option<CreateFn>,
+        pub compress: Option<XferFn>,
+        pub close_c: Option<CloseFn>,
+        pub create_d: Option<CreateFn>,
+        pub decompress: Option<XferFn>,
+        pub close_d: Option<CloseFn>,
+    }
+
+    pub(super) fn api() -> &'static Api {
+        static API: OnceLock<Api> = OnceLock::new();
+        API.get_or_init(|| unsafe {
+            let get = |lib: windows_sys::Win32::Foundation::HMODULE, name: &[u8]| GetProcAddress(lib, name.as_ptr()).map(|f| f as usize).unwrap_or(0);
+            let name: Vec<u16> = "cabinet.dll".encode_utf16().chain([0]).collect();
+            let lib = LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+            let at = |n: &[u8]| {
+                let a = get(lib, n);
+                (a != 0).then(|| unsafe { std::mem::transmute::<usize, CreateFn>(a) })
+            };
+            let atx = |n: &[u8]| {
+                let a = get(lib, n);
+                (a != 0).then(|| unsafe { std::mem::transmute::<usize, XferFn>(a) })
+            };
+            let atc = |n: &[u8]| {
+                let a = get(lib, n);
+                (a != 0).then(|| unsafe { std::mem::transmute::<usize, CloseFn>(a) })
+            };
+            Api {
+                create_c: at(b"CreateCompressor\0"),
+                compress: atx(b"Compress\0"),
+                close_c: atc(b"CloseCompressor\0"),
+                create_d: at(b"CreateDecompressor\0"),
+                decompress: atx(b"Decompress\0"),
+                close_d: atc(b"CloseDecompressor\0"),
+            }
+        })
+    }
+}
 
 // The picture for the panel: three times the card's space in logical pixels, enough for a 300% screen.
 const THUMB_W: i32 = PANEL_W * 2;
@@ -65,24 +115,28 @@ fn join(flat: &[u8], step: usize) -> Vec<u8> {
 
 /// None when it does not get smaller.
 unsafe fn compress(b: &[u8]) -> Option<Vec<u8>> {
+    let api = cabinet::api();
+    let (create, xfer, close) = (api.create_c?, api.compress?, api.close_c?);
     let mut c = null_mut();
-    if CreateCompressor(COMPRESS_ALGORITHM_XPRESS_HUFF, null(), &mut c) == 0 {
+    if create(COMPRESS_ALGORITHM_XPRESS_HUFF as i32, null(), &mut c) == 0 {
         return None;
     }
     let (mut out, mut n) = (vec![0u8; b.len()], 0);
-    let ok = Compress(c, b.as_ptr().cast(), b.len(), out.as_mut_ptr().cast(), out.len(), &mut n) != 0;
-    CloseCompressor(c);
+    let ok = xfer(c, b.as_ptr().cast(), b.len(), out.as_mut_ptr().cast(), out.len() as u32, &mut n) != 0;
+    close(c);
     (ok && n < b.len()).then(|| out[..n].to_vec())
 }
 
 unsafe fn decompress(b: &[u8], len: usize) -> Option<Vec<u8>> {
+    let api = cabinet::api();
+    let (create, xfer, close) = (api.create_d?, api.decompress?, api.close_d?);
     let mut d = null_mut();
-    if CreateDecompressor(COMPRESS_ALGORITHM_XPRESS_HUFF, null(), &mut d) == 0 {
+    if create(COMPRESS_ALGORITHM_XPRESS_HUFF as i32, null(), &mut d) == 0 {
         return None;
     }
     let (mut out, mut n) = (vec![0u8; len], 0);
-    let ok = Decompress(d, b.as_ptr().cast(), b.len(), out.as_mut_ptr().cast(), len, &mut n) != 0;
-    CloseDecompressor(d);
+    let ok = xfer(d, b.as_ptr().cast(), b.len(), out.as_mut_ptr().cast(), len as u32, &mut n) != 0;
+    close(d);
     (ok && n == len).then_some(out)
 }
 

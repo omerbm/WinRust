@@ -98,7 +98,8 @@ jobs:
             'GetCurrentPackageFullName', 'GetCurrentPackageId', 'GetCurrentPackagePath',
             'GetApplicationUserModelId', 'PackageIdFromFullName', 'PackageIdFromApplicationUserModelId',
             'D3DKMTOpenAdapterFromLuid', 'D3DKMTCheckExclusiveOwnership', 'D3DKMTQueryStatistics',
-            'CoIncrementMTAUsage', 'CoDecrementMTAUsage', 'GetOverlappedResultEx'
+            'CoIncrementMTAUsage', 'CoDecrementMTAUsage', 'GetOverlappedResultEx',
+            'CreateCompressor', 'Compress', 'CloseCompressor', 'CreateDecompressor', 'Decompress', 'CloseDecompressor'
           )
           $rel = 'target\x86_64-win7-windows-msvc\release'
           $exes = [ordered]@{
