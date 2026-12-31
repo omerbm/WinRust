@@ -15,7 +15,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     DT_CALCRECT, DrawTextW, GetCurrentObject, GetObjectW, HDC, LOGFONTW, OBJ_FONT, SetTextColor,
 };
 
-use super::engine::{is_premultiplied, with_engine};
+use super::engine::{is_premultiplied, premultiplied_available, with_engine};
 use super::{FontSpec, FormatKey, colorref_to_rgb, parse_flags};
 
 struct Label {
@@ -123,9 +123,13 @@ pub unsafe fn draw_text_clipped(
             None => return false,
         };
         let (rt, brush) = if premul {
-            // Never fall back to opaque ClearType on translucent surfaces (avoids opaque halo).
+            // Never fall back to opaque ClearType on translucent surfaces (avoids opaque halo) —
+            // except where no premultiplied target exists at all (Windows 7 without the Platform
+            // Update): there the GDI fallback's text would carry no alpha and vanish under
+            // premultiplied compositing, so the opaque target is the readable choice.
             match (&eng.rt_alpha, &eng.brush_alpha) {
                 (Some(rt), Some(br)) => (rt, br),
+                _ if !premultiplied_available() => (&eng.rt_opaque, &eng.brush_opaque),
                 _ => return false,
             }
         } else {

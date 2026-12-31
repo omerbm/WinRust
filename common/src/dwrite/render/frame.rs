@@ -34,8 +34,13 @@ pub unsafe fn finish_text_frame() {
     let drawn = with_engine(|slot| {
         let Some(e) = slot.as_ref() else { return false };
         let (rt, brush) = if frame.premul {
-            let (Some(rt), Some(b)) = (&e.rt_alpha, &e.brush_alpha) else { return false };
-            (rt, b)
+            match (&e.rt_alpha, &e.brush_alpha) {
+                (Some(rt), Some(b)) => (rt, b),
+                // no premultiplied target on this Windows (Windows 7): opaque D2D still writes
+                // visible glyphs, the GDI fallback below would not (zero alpha, see render.rs)
+                _ if !super::super::engine::premultiplied_available() => (&e.rt_opaque, &e.brush_opaque),
+                _ => return false,
+            }
         } else { (&e.rt_opaque, &e.brush_opaque) };
         unsafe {
             if rt.BindDC(WHDC(frame.dc as _), &frame.bounds).is_err() {

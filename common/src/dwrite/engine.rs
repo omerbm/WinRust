@@ -202,6 +202,14 @@ pub(super) fn is_premultiplied() -> bool {
     PREMULTIPLIED.get()
 }
 
+/// Whether a premultiplied-alpha render target could be created on this Windows (it cannot on
+/// Windows 7 without the Platform Update: D2D 1.0 DC targets are opaque-only there). Callers that
+/// composite premultiplied bitmaps (layered windows) need this to repair GDI-fallback text,
+/// whose pixels carry no alpha.
+pub fn premultiplied_available() -> bool {
+    with_engine(|slot| slot.as_ref().is_some_and(|e| e.rt_alpha.is_some()))
+}
+
 /// Drops cached DirectWrite text formats on the current thread (call after a theme or UI font change).
 pub fn invalidate_formats() {
     ENGINE.with_borrow_mut(|kept| {

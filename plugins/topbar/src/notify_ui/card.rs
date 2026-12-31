@@ -283,5 +283,15 @@ pub(super) unsafe fn draw_card_content(dib: &mut Dib, item: &RenderCard<'_>, the
         }
     }
     winrust_common::dwrite::finish_text_frame();
+    if !winrust_common::dwrite::premultiplied_available() {
+        // GDI-fallback text (no premultiplied Direct2D target here, e.g. Windows 7) writes RGB
+        // with the alpha byte still 0, which premultiplied compositing then drops: raise those
+        // pixels to opaque so the text shows on the card.
+        for p in dib.slice_mut() {
+            if *p & 0x00FF_FFFF != 0 && *p >> 24 == 0 {
+                *p |= 0xFF00_0000;
+            }
+        }
+    }
     true
 }
