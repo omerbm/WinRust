@@ -274,6 +274,32 @@ fn wstr(p: *const u16) -> String {
     String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) })
 }
 
+type GetOverlappedResultExFn = unsafe extern "system" fn(HANDLE, *mut windows_sys::Win32::System::IO::OVERLAPPED, *mut u32, u32, usize) -> i32;
+
+/// `GetOverlappedResultEx` (Windows 8+) resolved at run time, with the caller's timeout in
+/// milliseconds. Where it does not exist (Windows 7) this polls `GetOverlappedResult` (Vista+)
+/// until the same deadline; on timeout the last error is `WAIT_TIMEOUT`, as with the real one.
+pub fn get_overlapped_result_ex(handle: HANDLE, overlapped: *mut windows_sys::Win32::System::IO::OVERLAPPED, transferred: *mut u32, timeout_ms: u32) -> bool {
+    if let Some(f) = proc(kernel32(), b"GetOverlappedResultEx\0") {
+        return unsafe { std::mem::transmute::<usize, GetOverlappedResultExFn>(f)(handle, overlapped, transferred, timeout_ms, 0) } != 0;
+    }
+    use windows_sys::Win32::{Foundation::{GetLastError, SetLastError, WAIT_TIMEOUT}, System::IO::GetOverlappedResult};
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms as u64);
+    loop {
+        if unsafe { GetOverlappedResult(handle, overlapped, transferred, 0) } != 0 {
+            return true;
+        }
+        if unsafe { GetLastError() } != 997 {
+            return false; // ERROR_IO_INCOMPLETE is the only "not yet" outcome here
+        }
+        if std::time::Instant::now() >= deadline {
+            unsafe { SetLastError(WAIT_TIMEOUT) };
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 type GetPackagesByFamilyFn = unsafe extern "system" fn(*const u16, *mut u32, *mut *mut u16, *mut u32, *mut u16) -> i32;
 type GetPackagePathFn = unsafe extern "system" fn(*const u16, *mut u32, *mut u16) -> i32;
 type GetAppUserModelIdFn = unsafe extern "system" fn(HANDLE, *mut u32, *mut u16) -> i32;

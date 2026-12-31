@@ -7,7 +7,7 @@ use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle};
 use windows_sys::Win32::{
     Foundation::{GetLastError, WAIT_TIMEOUT, ERROR_NOTIFY_ENUM_DIR},
     Storage::FileSystem::*,
-    System::IO::{CancelIoEx, GetOverlappedResult, GetOverlappedResultEx, OVERLAPPED},
+    System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
 };
 
 fn scope(dir: &Path) -> Option<(PathBuf, Vec<u16>)> {
@@ -71,7 +71,7 @@ pub(super) fn observe(watch: &Watch, ready: impl FnOnce(), live: impl Fn() -> bo
         if let Some(start) = launch.take() { start(); }
         if ok == 0 { watch.overflow(); break; }
         loop {
-            if unsafe { GetOverlappedResultEx(handle, &op, &mut n, 200, 0) } != 0 { break; }
+            if winrust_common::compat::get_overlapped_result_ex(handle, &raw mut op, &mut n, 200) { break; }
             match unsafe { GetLastError() } {
                 WAIT_TIMEOUT if live() => continue,
                 WAIT_TIMEOUT => {
