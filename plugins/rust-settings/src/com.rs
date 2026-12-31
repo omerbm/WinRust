@@ -11,7 +11,10 @@ use windows::Win32::System::Com::CoIncrementMTAUsage;
 /// already in an apartment (the window's) it changes nothing. false = there is no COM.
 pub fn hold_mta() -> bool {
     static HELD: OnceLock<bool> = OnceLock::new();
-    *HELD.get_or_init(|| unsafe { CoIncrementMTAUsage() }.is_ok()) // the cookie is dropped on purpose: never given back
+    // CoIncrementMTAUsage is Windows 8+ (combase): calling it on Windows 7 raises the delay-load
+    // failure instead of returning an error. There is no MTA cookie to hold there; classic COM
+    // callers initialize their own apartments (common::audio does, every call).
+    *HELD.get_or_init(|| winrust_common::windows_build() >= 10240 && unsafe { CoIncrementMTAUsage() }.is_ok()) // the cookie is dropped on purpose: never given back
 }
 
 #[cfg(test)]

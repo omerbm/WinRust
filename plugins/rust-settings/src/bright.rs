@@ -29,7 +29,8 @@ pub fn probe_light_sensor(done: impl FnOnce() + Send + 'static) {
     }
     std::thread::spawn(move || {
         if !crate::com::hold_mta() {
-            SENSOR.store(0, Ordering::Release);
+            SENSOR.store(1, Ordering::Release); // no MTA to hold (Windows 7): treat as absent, still finish
+            done();
             return;
         }
         let present = winrust_common::windows_build() >= 10240 && windows::Devices::Sensors::LightSensor::GetDefault().is_ok(); // the sensor API is Windows 10+
