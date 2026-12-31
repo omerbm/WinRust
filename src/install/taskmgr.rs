@@ -79,7 +79,25 @@ pub(crate) fn tm_uninstall() -> Result<(), String> {
     let exe = tm_dir().join("rtaskmgr-win32.exe");
     if exe.is_file() {
         let _ = run("taskkill", &["/f", "/im", "rtaskmgr-win32.exe"]);
-        out(&exe.display().to_string(), &["--undo-speed"])?;
+        match child_command(&exe.to_string_lossy(), &["--undo-speed".to_string()]).output() {
+            Ok(o) if o.status.success() => {}
+            // An exe that cannot even load on this Windows (entry point not found 0xC0000139,
+            // invalid image 0xC000007B, DLL not found 0xC0000135) can never undo: warn and continue,
+            // or the replacement stays registered with no way out.
+            Ok(o) if matches!(o.status.code(), Some(-1073741511 | -1073741701 | -1073741515)) => {
+                WARN.lock().unwrap().push(tf!("{}: невозможно запустить для отката настроек Speed, удаление продолжено", "{}: cannot run to undo Speed settings, uninstall continued", exe.display()));
+                log(&format!("rtaskmgr --undo-speed: cannot load ({})", o.status));
+            }
+            Ok(o) => {
+                let detail = debloat_undo_error(&exe.to_string_lossy(), &["--undo-speed"], &o.stdout, &o.stderr)
+                    .unwrap_or_else(|| format!("{}{}", winrust_common::oem_to_utf8(&o.stdout).trim(), winrust_common::oem_to_utf8(&o.stderr).trim()));
+                return Err(format!("{} --undo-speed: {detail}", exe.display()));
+            }
+            Err(e) => {
+                WARN.lock().unwrap().push(tf!("{}: невозможно запустить для отката настроек Speed, удаление продолжено", "{}: cannot run to undo Speed settings, uninstall continued", exe.display()));
+                log(&format!("rtaskmgr --undo-speed: {e}"));
+            }
+        }
     }
     // registry before removing files, shortcut, or task: if IFEO delete/restore is denied, rtaskmgr stays intact and retryable.
     // Only our value: the key may hold other IFEO settings (e.g. mitigation policies) that are not ours to remove. The replacement found at install comes back.

@@ -6,8 +6,28 @@ use winapi::shared::{guiddef::GUID, windef::HWND};
 unsafe extern "system" {
     fn CoInitializeEx(reserved: *const c_void, model: u32) -> i32;
     fn CoUninitialize();
-    fn CoIncrementMTAUsage(cookie: *mut usize) -> i32;
     fn CoCreateInstance(class: *const GUID, outer: *mut c_void, context: u32, iid: *const GUID, out: *mut *mut Manager) -> i32;
+}
+
+/// `CoIncrementMTAUsage` is Windows 8+: resolved at run time. Where it does not exist (Windows 7)
+/// the cookie is simply not kept; the virtual-desktop queries below fail harmlessly there anyway
+/// (there are no virtual desktops to ask about).
+fn increment_mta_usage() {
+    use winapi::um::libloaderapi::{GetProcAddress, LoadLibraryExW};
+    static ENT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let f = *ENT.get_or_init(|| unsafe {
+        let name: Vec<u16> = "ole32.dll".encode_utf16().chain([0]).collect();
+        let lib = LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), 0x800 /* System32 only */);
+        if lib.is_null() {
+            0
+        } else {
+            let far = GetProcAddress(lib, c"CoIncrementMTAUsage".as_ptr());
+            std::mem::transmute_copy(&far)
+        }
+    });
+    if f != 0 {
+        unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(*mut usize) -> i32>(f)(&mut 0) };
+    }
 }
 
 /// IVirtualDesktopManager, as far as it is used here.
@@ -38,7 +58,7 @@ impl Desktops {
         static KEEP: std::sync::Once = std::sync::Once::new();
         let m = self.0.get_or_insert_with(|| unsafe {
             // each reading has a thread of its own, and COM would load everything again for it
-            KEEP.call_once(|| _ = CoIncrementMTAUsage(&mut 0));
+            KEEP.call_once(increment_mta_usage);
             let com = CoInitializeEx(std::ptr::null(), 0 /*COINIT_MULTITHREADED*/) >= 0;
             let mut m: *mut Manager = std::ptr::null_mut();
             if CoCreateInstance(&CLASS, std::ptr::null_mut(), 1 /*CLSCTX_INPROC_SERVER*/, &IID, &mut m) < 0 {

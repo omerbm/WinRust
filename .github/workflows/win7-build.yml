@@ -97,7 +97,8 @@ jobs:
             'GetPackagesByPackageFamily', 'GetPackagePathByFullName', 'GetPackageId', 'GetPackageFullName',
             'GetCurrentPackageFullName', 'GetCurrentPackageId', 'GetCurrentPackagePath',
             'GetApplicationUserModelId', 'PackageIdFromFullName', 'PackageIdFromApplicationUserModelId',
-            'D3DKMTOpenAdapterFromLuid', 'D3DKMTCheckExclusiveOwnership', 'D3DKMTQueryStatistics'
+            'D3DKMTOpenAdapterFromLuid', 'D3DKMTCheckExclusiveOwnership', 'D3DKMTQueryStatistics',
+            'CoIncrementMTAUsage', 'CoDecrementMTAUsage'
           )
           $rel = 'target\x86_64-win7-windows-msvc\release'
           $exes = [ordered]@{
