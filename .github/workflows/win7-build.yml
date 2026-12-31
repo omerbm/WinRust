@@ -1,0 +1,237 @@
+# Windows 7 build (fork-only MVP subset): nightly -Zbuild-std for the Tier 3
+# x86_64-win7-windows-msvc target, then an import audit against Windows 7 SP1. The runner is a
+# modern Windows, so smoke probes there only prove the loader gets past the import table on a new
+# OS; the audit is what proves a binary can load on Windows 7 (stock SP1 here: functions whose
+# minimum is Windows 8+ or that live in combase.dll must not be in any import table).
+name: win7 build
+on:
+  push:
+    branches: [win7-port, 'win7/**']
+  workflow_dispatch:
+
+concurrency:
+  group: win7-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: win7 build + audit
+    timeout-minutes: 90
+    runs-on: windows-latest
+    steps:
+      - name: Disable Windows Defender real-time scanning
+        run: Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            plugins/rust-search
+          cache-all-crates: true
+          save-if: ${{ startsWith(github.ref_name, 'win7') || github.ref_name == 'main' }}
+      - name: Nightly toolchain with rust-src (Tier 3 win7 target, no prebuilt std)
+        run: |
+          rustup toolchain install nightly --profile minimal --component rust-src
+          rustup default nightly
+      - name: Fetch sources and relink classic COM to ole32.dll (combase.dll is Windows 8+)
+        run: |
+          cargo fetch --locked
+          cargo fetch --locked --manifest-path plugins/rust-search/Cargo.toml
+          python -X utf8 scripts\patch-windows-core-win7.py
+      - name: Build workspace plugins for x86_64-win7-windows-msvc
+        run: cargo +nightly build --release --locked -p rs-du -p wiztree -p photoview -p reshell -p rust-shortcuts -p wintools -p rtaskmgr-win32 -p rs-shell -p winrust-dev-dl --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
+      - name: Build topbar, rust-explorer, rs-wallpaper, rust-settings (WinRT delay-loaded; guarded entry points)
+        run: cargo +nightly build --release --locked -p topbar -p rust-explorer -p rs-wallpaper -p rust-settings --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
+        env:
+          RUSTFLAGS: -C link-arg=/DELAYLOAD:combase.dll -C link-arg=/DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll -C link-arg=/DELAYLOAD:api-ms-win-core-winrt-error-l1-1-0.dll -C link-arg=delayimp.lib
+      - name: Build rust-search (own project, panic unwind)
+        working-directory: plugins/rust-search
+        run: cargo +nightly build --release --locked --target x86_64-win7-windows-msvc "-Zbuild-std=std"
+      - name: Assemble payload for the win7 installer (MVP exes only)
+        run: |
+          $rel = 'target\x86_64-win7-windows-msvc\release'
+          $rsRel = 'plugins\rust-search\target\x86_64-win7-windows-msvc\release'
+          New-Item -ItemType Directory -Force payload | Out-Null
+          $map = [ordered]@{
+            'rs.exe' = "$rsRel\rs.exe"; 'rs-launcher.exe' = "$rsRel\rs-launcher.exe"
+            'Task manager.exe' = "$rel\rtaskmgr-win32.exe"; 'rs-du.exe' = "$rel\rs-du.exe"
+            'topbar.exe' = "$rel\topbar.exe"; 'reshell.exe' = "$rel\reshell.exe"
+            'rust-explorer.exe' = "$rel\rust-explorer.exe"; 'rs-shell.exe' = "$rel\rs-shell.exe"
+            'wiztree.exe' = "$rel\wiztree.exe"; 'photoview.exe' = "$rel\photoview.exe"
+            'rust-settings.exe' = "$rel\rust-settings.exe"; 'rust-shortcuts.exe' = "$rel\rust-shortcuts.exe"
+            'rs-wallpaper.exe' = "$rel\rs-wallpaper.exe"; 'wintools.exe' = "$rel\wintools.exe"
+            'winrust-dev-dl.exe' = "$rel\winrust-dev-dl.exe"
+          }
+          foreach ($k in $map.Keys) {
+            if (!(Test-Path $map[$k])) { Write-Error "payload source missing: $($map[$k])"; exit 1 }
+            Copy-Item $map[$k] "payload\$k" -Force
+          }
+      - name: Build plugin-launcher (WinRT delay-loaded; toast and curl self-disable below Windows 10)
+        run: cargo +nightly build --release --locked -p plugin-launcher --target x86_64-win7-windows-msvc "-Zbuild-std=std,panic_abort"
+        env:
+          RUSTFLAGS: -C link-arg=/DELAYLOAD:combase.dll -C link-arg=/DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll -C link-arg=/DELAYLOAD:api-ms-win-core-winrt-error-l1-1-0.dll -C link-arg=delayimp.lib
+      - name: Import dump and audit against Windows 7 SP1
+        if: always()
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $dumpbin = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1).FullName
+          New-Item -ItemType Directory -Force win7-report | Out-Null
+          # GetFileInformationByHandleEx / SetFileInformationByHandle are deliberately not forbidden:
+          # both are Windows Vista+ functions present in stock Windows 7 kernel32 (only some
+          # information classes are Windows 8+), and std's fs module imports them itself.
+          $forbiddenDll = @('combase\.dll', 'api-ms-win-core-winrt')
+          $forbiddenFn = @(
+            'GetDpiForWindow', 'SetProcessDpiAwarenessContext', 'SetThreadDpiAwarenessContext',
+            'GetDpiForMonitor', 'AdjustWindowRectExForDpi', 'GetSystemMetricsForDpi',
+            'SystemParametersInfoForDpi', 'GetThreadDpiAwarenessContext', 'AreDpiAwarenessContextsEqual',
+            'GetProcessInformation', 'SetProcessInformation', 'GetThreadInformation', 'SetThreadInformation',
+            'RoInitialize', 'RoGetActivationFactory', 'RoActivateInstance', 'RoGetErrorReportingFlags', 'RoSetErrorReportingFlags', 'WindowsCreateString',
+            'WindowsGetStringRawBuffer', 'CreateFile2', 'GetSystemTimePreciseAsFileTime',
+            'IsProcessCritical', 'GetProcessMitigationPolicy', 'SetProcessMitigationPolicy',
+            'GetPackagesByPackageFamily', 'GetPackagePathByFullName', 'GetPackageId', 'GetPackageFullName',
+            'GetCurrentPackageFullName', 'GetCurrentPackageId', 'GetCurrentPackagePath',
+            'GetApplicationUserModelId', 'PackageIdFromFullName', 'PackageIdFromApplicationUserModelId',
+            'D3DKMTOpenAdapterFromLuid', 'D3DKMTCheckExclusiveOwnership', 'D3DKMTQueryStatistics',
+            'CoIncrementMTAUsage', 'CoDecrementMTAUsage', 'GetOverlappedResultEx',
+            'CreateCompressor', 'Compress', 'CloseCompressor', 'CreateDecompressor', 'Decompress', 'CloseDecompressor'
+          )
+          $rel = 'target\x86_64-win7-windows-msvc\release'
+          $exes = [ordered]@{
+            'rs-du'          = "$rel\rs-du.exe"
+            'wiztree'        = "$rel\wiztree.exe"
+            'photoview'      = "$rel\photoview.exe"
+            'reshell'        = "$rel\reshell.exe"
+            'rust-shortcuts' = "$rel\rust-shortcuts.exe"
+            'wintools'       = "$rel\wintools.exe"
+            'rtaskmgr'       = "$rel\rtaskmgr-win32.exe"
+            'rust-explorer'  = "$rel\rust-explorer.exe"
+            'topbar'         = "$rel\topbar.exe"
+            'rs-shell'       = "$rel\rs-shell.exe"
+            'rs-wallpaper'   = "$rel\rs-wallpaper.exe"
+            'rust-settings'  = "$rel\rust-settings.exe"
+            'plugin-launcher' = "$rel\plugin-launcher.exe"
+            'rs'             = "plugins\rust-search\target\x86_64-win7-windows-msvc\release\rs.exe"
+            'rs-launcher'    = "plugins\rust-search\target\x86_64-win7-windows-msvc\release\rs-launcher.exe"
+          }
+          $bad = @()
+          foreach ($name in $exes.Keys) {
+            $path = $exes[$name]
+            if (!(Test-Path $path)) { $bad += "${name}: exe missing ($path)"; continue }
+            & $dumpbin /imports $path > "win7-report\$name-imports.txt"
+            & $dumpbin /headers $path > "win7-report\$name-headers.txt"
+            $imports = Get-Content "win7-report\$name-imports.txt" -Raw
+            if ($imports -notmatch 'Dump of file') { $bad += "${name}: imports dump is not a dumpbin listing"; continue }
+            # Delay-loaded imports resolve at first call, not at load. With any /DELAYLOAD present,
+            # link.exe also delay-loads the raw-dylib imports, so besides the two WinRT DLLs (whose
+            # callers guard on the Windows build) a known set of Windows 7 DLLs may appear there;
+            # their functions still have to pass the forbidden list below.
+            $parts = $imports -split '(?i)delay load imports', 2
+            $regular = $parts[0]
+            $delay = if ($parts.Count -gt 1) { $parts[1] } else { '' }
+            foreach ($p in $forbiddenDll) { if ($regular -match $p) { $bad += "${name}: DLL $p" } }
+            foreach ($f in $forbiddenFn) { if ($regular -match [regex]::Escape($f)) { $bad += "${name}: FN $f" } }
+            $delayWin7Dlls = @('secur32.dll', 'bluetoothapis.dll', 'comdlg32.dll', 'd2d1.dll', 'dwrite.dll', 'dxgi.dll', 'dxva2.dll', 'iphlpapi.dll', 'setupapi.dll', 'version.dll', 'wlanapi.dll', 'wscapi.dll')
+            $curDll = $null
+            $curText = ''
+            foreach ($line in ($delay -split "`n")) {
+              if ($line -match '^\s+([A-Za-z0-9_.-]+\.dll)\s*$') {
+                if ($null -ne $curDll) {
+                  if ($curDll -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll', 'api-ms-win-core-winrt-error-l1-1-0.dll') + $delayWin7Dlls) {
+                    $bad += "${name}: unexpected delay-loaded DLL $curDll"
+                  }
+                  if ($curDll -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll', 'api-ms-win-core-winrt-error-l1-1-0.dll')) {
+                    foreach ($f in $forbiddenFn) { if ($curText -match [regex]::Escape($f)) { $bad += "${name}: FN $f in delay-loaded $curDll" } }
+                  }
+                }
+                $curDll = $Matches[1].ToLower()
+                $curText = ''
+              } else {
+                $curText += $line + "`n"
+              }
+            }
+            if ($null -ne $curDll) {
+              if ($curDll -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll', 'api-ms-win-core-winrt-error-l1-1-0.dll') + $delayWin7Dlls) {
+                $bad += "${name}: unexpected delay-loaded DLL $curDll"
+              }
+              if ($curDll -notin @('combase.dll', 'api-ms-win-core-winrt-l1-1-0.dll', 'api-ms-win-core-winrt-error-l1-1-0.dll')) {
+                foreach ($f in $forbiddenFn) { if ($curText -match [regex]::Escape($f)) { $bad += "${name}: FN $f in delay-loaded $curDll" } }
+              }
+            }
+            $sub = (Get-Content "win7-report\$name-headers.txt" | Select-String 'subsystem version').Line
+            Write-Host "${name}: $sub"
+          }
+          if ($bad) {
+            Write-Error ("Post-Windows 7 imports found:`n" + ($bad -join "`n"))
+            exit 1
+          }
+          Write-Host "import audit clean for $($exes.Count) exes"
+      # no topbar/rs-shell probe: topbar hides the taskbar and rs-shell is a shell launcher;
+      # the import audit above is their CI check
+      - name: Smoke probes (usage exits + start-and-kill for the window programs)
+        if: always()
+        run: |
+          $fail = $false
+          function Usage-Probe($label, $exe, $argList, $expect) {
+            $p = Start-Process -FilePath $exe -ArgumentList $argList -Wait -PassThru -NoNewWindow -RedirectStandardError win7-report\$label-stderr.txt -RedirectStandardOutput win7-report\$label-stdout.txt
+            if ($p.ExitCode -ne $expect) { Write-Host "SMOKE FAIL $label`: exit $($p.ExitCode), expected $expect"; return $false }
+            Write-Host "smoke ok $label (usage exit $expect)"
+            return $true
+          }
+          function Loop-Probe($label, $exe) {
+            $p = Start-Process -FilePath $exe -PassThru
+            Start-Sleep -Seconds 4
+            if (!$p.HasExited) {
+              Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+              Write-Host "smoke ok $label (stayed up, loader + main reached)"
+              return $true
+            }
+            if ($p.ExitCode -in @(-1073741511, -1073741701, -1073741819)) {
+              Write-Host "SMOKE FAIL $label`: loader/crash exit $($p.ExitCode)"
+              return $false
+            }
+            Write-Host "smoke ok $label (exited early with $($p.ExitCode), no loader error)"
+            return $true
+          }
+          $rel = 'target\x86_64-win7-windows-msvc\release'
+          $rsRel = 'plugins\rust-search\target\x86_64-win7-windows-msvc\release'
+          if (Test-Path "$rel\rs-du.exe") { if (!(Usage-Probe 'rs-du' (Resolve-Path "$rel\rs-du.exe").Path @('C:', 'D:') 2)) { $fail = $true } }
+          if (Test-Path "$rsRel\rs.exe") { if (!(Usage-Probe 'rs' (Resolve-Path "$rsRel\rs.exe").Path @() 2)) { $fail = $true } }
+          if (Test-Path "$rel\plugin-launcher.exe") { if (!(Usage-Probe 'plugin-launcher' (Resolve-Path "$rel\plugin-launcher.exe").Path @('list') 0)) { $fail = $true } }
+          foreach ($pair in @(
+            @('wiztree', "$rel\wiztree.exe"), @('photoview', "$rel\photoview.exe"),
+            @('reshell', "$rel\reshell.exe"), @('rust-shortcuts', "$rel\rust-shortcuts.exe"),
+            @('wintools', "$rel\wintools.exe"), @('rtaskmgr', "$rel\rtaskmgr-win32.exe"),
+            @('rust-explorer', "$rel\rust-explorer.exe"), @('rs-wallpaper', "$rel\rs-wallpaper.exe"),
+            @('rust-settings', "$rel\rust-settings.exe"),
+            @('rs-launcher', "$rsRel\rs-launcher.exe"))) {
+            if (Test-Path $pair[1]) { if (!(Loop-Probe $pair[0] (Resolve-Path $pair[1]).Path)) { $fail = $true } }
+          }
+          if ($fail) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win7-exes
+          path: |
+            target/x86_64-win7-windows-msvc/release/rs-du.exe
+            target/x86_64-win7-windows-msvc/release/wiztree.exe
+            target/x86_64-win7-windows-msvc/release/photoview.exe
+            target/x86_64-win7-windows-msvc/release/reshell.exe
+            target/x86_64-win7-windows-msvc/release/rust-shortcuts.exe
+            target/x86_64-win7-windows-msvc/release/wintools.exe
+            target/x86_64-win7-windows-msvc/release/rtaskmgr-win32.exe
+            target/x86_64-win7-windows-msvc/release/rust-explorer.exe
+            target/x86_64-win7-windows-msvc/release/topbar.exe
+            target/x86_64-win7-windows-msvc/release/rs-shell.exe
+            target/x86_64-win7-windows-msvc/release/rs-wallpaper.exe
+            target/x86_64-win7-windows-msvc/release/rust-settings.exe
+            target/x86_64-win7-windows-msvc/release/plugin-launcher.exe
+            plugins/rust-search/target/x86_64-win7-windows-msvc/release/rs.exe
+            plugins/rust-search/target/x86_64-win7-windows-msvc/release/rs-launcher.exe
+            win7-report/**
+          if-no-files-found: error
