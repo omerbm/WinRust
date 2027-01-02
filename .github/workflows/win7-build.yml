@@ -99,7 +99,8 @@ jobs:
             'GetApplicationUserModelId', 'PackageIdFromFullName', 'PackageIdFromApplicationUserModelId',
             'D3DKMTOpenAdapterFromLuid', 'D3DKMTCheckExclusiveOwnership', 'D3DKMTQueryStatistics',
             'CoIncrementMTAUsage', 'CoDecrementMTAUsage', 'GetOverlappedResultEx',
-            'CreateCompressor', 'Compress', 'CloseCompressor', 'CreateDecompressor', 'Decompress', 'CloseDecompressor'
+            'CreateCompressor', 'Compress', 'CloseCompressor', 'CreateDecompressor', 'Decompress', 'CloseDecompressor',
+            'MFCreateDXGIDeviceManager'
           )
           $rel = 'target\x86_64-win7-windows-msvc\release'
           $exes = [ordered]@{

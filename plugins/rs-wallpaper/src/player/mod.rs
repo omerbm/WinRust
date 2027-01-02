@@ -7,7 +7,7 @@ use windows_core::{BSTR, Interface, implement};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT},
     Graphics::Gdi::ClientToScreen,
-    System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId},
+    System::{LibraryLoader::{GetModuleHandleW, GetProcAddress}, Threading::GetCurrentThreadId},
     UI::WindowsAndMessaging::*,
 };
 use winrust_common::live_wallpaper::{Display, Live, fill_crop};
@@ -157,6 +157,24 @@ pub(super) struct Gpu {
     pub manager: IMFDXGIDeviceManager,
 }
 
+/// `MFCreateDXGIDeviceManager` is Windows 8+: resolved at run time from the already-loaded
+/// mfplat.dll. Missing (Windows 7) reads as failure, so `Gpu::new` gives up and surfaces are
+/// made without a shared device (the engine itself is guarded off below Windows 10 anyway).
+fn mf_create_dxgi_device_manager(token: &mut u32, manager: &mut Option<IMFDXGIDeviceManager>) -> windows_core::Result<()> {
+    type F = unsafe extern "system" fn(*mut u32, *mut Option<IMFDXGIDeviceManager>) -> i32;
+    unsafe {
+        let lib = GetModuleHandleW(wide("mfplat.dll").as_ptr());
+        if lib.is_null() {
+            return Err(windows_core::Error::empty());
+        }
+        let Some(f) = GetProcAddress(lib, c"MFCreateDXGIDeviceManager".as_ptr().cast()) else {
+            return Err(windows_core::Error::empty());
+        };
+        let f: F = std::mem::transmute(f);
+        windows_core::HRESULT(f(token, manager)).ok()
+    }
+}
+
 impl Gpu {
     pub(super) fn new() -> windows_core::Result<Gpu> {
         unsafe {
@@ -166,7 +184,7 @@ impl Gpu {
             let device = d.ok_or_else(windows_core::Error::empty)?;
             let _ = device.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
             let (mut token, mut m) = (0u32, None);
-            MFCreateDXGIDeviceManager(&mut token, &mut m)?;
+            mf_create_dxgi_device_manager(&mut token, &mut m)?;
             let manager = m.ok_or_else(windows_core::Error::empty)?;
             manager.ResetDevice(&device, token)?;
             Ok(Gpu { device, manager })
