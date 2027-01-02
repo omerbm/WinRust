@@ -67,7 +67,42 @@ unsafe fn gdi_fallback(dc: HDC, text: &str, mut r: RECT, color: u32, flags: u32)
     let w: Vec<u16> = text.encode_utf16().chain([0]).collect();
     unsafe {
         SetTextColor(dc, color);
+        let area = r;
         DrawTextW(dc, w.as_ptr(), -1, &mut r, flags);
+        fix_dib_alpha(dc, area);
+    }
+}
+
+/// GDI text writes RGB into a DIB section but never touches the alpha byte, which stays 0:
+/// under premultiplied compositing (layered windows) the glyphs would be fully transparent.
+/// Raise the alpha of every non-black pixel in `area` to opaque. No-op on non-DIB DCs.
+unsafe fn fix_dib_alpha(dc: HDC, area: RECT) {
+    use windows_sys::Win32::Graphics::Gdi::{BITMAP, GetCurrentObject, GetObjectW, OBJ_BITMAP};
+    let bmp = unsafe { GetCurrentObject(dc, OBJ_BITMAP as u32) };
+    if bmp.is_null() {
+        return;
+    }
+    let mut bm: BITMAP = unsafe { zeroed() };
+    if unsafe { GetObjectW(bmp, size_of::<BITMAP>() as i32, &mut bm as *mut _ as *mut c_void) } < size_of::<BITMAP>() as i32
+        || bm.bmBits.is_null() || bm.bmBitsPixel != 32 {
+        return;
+    }
+    let (w, h, stride) = (bm.bmWidth, bm.bmHeight.abs(), bm.bmWidthBytes as usize);
+    let (x0, y0) = (area.left.max(0), area.top.max(0));
+    let (x1, y1) = (area.right.min(w), area.bottom.min(h));
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let base = bm.bmBits as *mut u8;
+    for y in y0..y1 {
+        let row = if bm.bmHeight > 0 { h - 1 - y } else { y }; // positive height: bottom-up DIB
+        let rowp = unsafe { base.add(row as usize * stride) };
+        for x in x0..x1 {
+            let p = unsafe { rowp.add(x as usize * 4) };
+            if unsafe { *p.add(3) } == 0 && (unsafe { *p } != 0 || unsafe { *p.add(1) } != 0 || unsafe { *p.add(2) } != 0) {
+                unsafe { *p.add(3) = 255 };
+            }
+        }
     }
 }
 
@@ -123,13 +158,11 @@ pub unsafe fn draw_text_clipped(
             None => return false,
         };
         let (rt, brush) = if premul {
-            // Never fall back to opaque ClearType on translucent surfaces (avoids opaque halo) —
-            // except where no premultiplied target exists at all (Windows 7 without the Platform
-            // Update): there the GDI fallback's text would carry no alpha and vanish under
-            // premultiplied compositing, so the opaque target is the readable choice.
+            // Never fall back to opaque ClearType on translucent surfaces (avoids opaque halo).
+            // Where no premultiplied target exists (Windows 7) this returns false and the caller
+            // takes the GDI fallback, whose alpha fix_dib_alpha repairs.
             match (&eng.rt_alpha, &eng.brush_alpha) {
-                (Some(rt), Some(br)) => (rt, br),
-                _ if !premultiplied_available() => (&eng.rt_opaque, &eng.brush_opaque),
+                (Some(rt), Some(br)) if premultiplied_available() => (rt, br),
                 _ => return false,
             }
         } else {

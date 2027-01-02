@@ -207,7 +207,9 @@ pub(super) fn is_premultiplied() -> bool {
 /// composite premultiplied bitmaps (layered windows) need this to repair GDI-fallback text,
 /// whose pixels carry no alpha.
 pub fn premultiplied_available() -> bool {
-    with_engine(|slot| slot.as_ref().is_some_and(|e| e.rt_alpha.is_some()))
+    // Below Windows 10 the premultiplied DC target either cannot be created or silently draws
+    // nothing into a DIB section, so callers must take the (alpha-repaired) GDI fallback there.
+    crate::windows_build() >= 10240 && with_engine(|slot| slot.as_ref().is_some_and(|e| e.rt_alpha.is_some()))
 }
 
 /// Drops cached DirectWrite text formats on the current thread (call after a theme or UI font change).
